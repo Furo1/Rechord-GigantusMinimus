@@ -447,6 +447,26 @@ internal object UsbdacSessionHost {
     /** Serializes concurrent cold-start probes for the same attached UsbDevice. */
     private val probeLocksByDeviceId = ConcurrentHashMap<Int, Any>()
 
+    /** Attachments whose refused claim is already described in the log. */
+    private val refusedClaimsLogged = ConcurrentHashMap.newKeySet<Int>()
+
+    /** Describes a DAC that could not be claimed, once per attachment. It names no serial number. */
+    private fun logRefusedClaim(device: UsbDevice, error: DacException) {
+        if (error.code != DacErrorCode.CLAIM || !refusedClaimsLogged.add(device.deviceId)) return
+        runCatching {
+            val configurations = (0 until device.configurationCount).joinToString(" ") { index ->
+                val configuration = device.getConfiguration(index)
+                val interfaces = (0 until configuration.interfaceCount).map(configuration::getInterface)
+                    .joinToString(",") { "${it.id}.${it.alternateSetting}:${it.interfaceClass}/${it.interfaceSubclass}" }
+                "cfg${configuration.id}[$interfaces]"
+            }
+            com.music.bitchord.data.AppDiagnostics.recordUsb(
+                "USB claim refused: usb=${UsbdacTelemetry.hex4(device.vendorId)}:${UsbdacTelemetry.hex4(device.productId)} " +
+                    "phone=${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} $configurations",
+            )
+        }
+    }
+
     internal const val PROBE_FAILURE_COOLDOWN_MS = 30_000L
 
     private val cleanupExecutor by lazy {
@@ -488,6 +508,7 @@ internal object UsbdacSessionHost {
         userConfirmedDbByDeviceId.remove(deviceId)
         uac3LegacyRejectedByDeviceId.remove(deviceId)
         lastCleanupErrorByDeviceId.remove(deviceId)
+        refusedClaimsLogged.remove(deviceId)
         pendingSessionHandBacksByDeviceId.remove(deviceId)
         probeCooldownUntilByDeviceId.remove(deviceId)
         probeLocksByDeviceId.remove(deviceId)
@@ -905,6 +926,7 @@ internal object UsbdacSessionHost {
             if (remember) rememberCapabilities(device.deviceId, session.capabilities)
             session
         } catch (error: DacException) {
+            logRefusedClaim(device, error)
             throw mapException(error, claimed = error.code != DacErrorCode.PERMISSION_DENIED && error.code != DacErrorCode.BUSY)
         } catch (error: Throwable) {
             throw BitPerfectTransportException(
