@@ -3821,6 +3821,7 @@ internal object BitPerfectOutput {
     @Synchronized
     fun chooseUsbSoftwareVolume(context: Context, enabled: Boolean) {
         val device = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) ?: return
+        if (enabled && !choseSoftwareVolume(context, device)) startSoftwareVolumeNoLouder(context, device)
         dacMemory(context).saveSoftwareVolume(usbDacId(device), enabled)
         rawDsdSuppressedUntilMs = 0L
         _usbSoftwareVolumeChoice.value = enabled
@@ -3829,6 +3830,24 @@ internal object BitPerfectOutput {
         routeMemory.invalidate { it.driver == BitPerfectDriver.USB_DIRECT }
         closeParkedAsync(detachParkedLocked())
         UsbDirectDevices.onChanged?.invoke()
+    }
+
+    /** Software volume takes over from the DAC's own control without getting louder than that is. */
+    private fun startSoftwareVolumeNoLouder(context: Context, device: UsbDevice) {
+        val id = usbDacId(device)
+        val memory = dacMemory(context)
+        val live = ((active as? UsbdacDirectTransport) ?: parked)
+            ?.takeIf { it.usbDeviceId == device.deviceId }
+            ?.volume?.takeIf { it.available }
+        val attenuationDb = live
+            // Muted is silent, whatever its level says.
+            ?.let { if ((it.hasMute && it.muted) || DacVolume.muted.value) DacVolume.FLOOR_DB else it.currentDb - it.maxDb }
+            // Not open now: the longest travel a DAC's control can have, so this is never too loud.
+            ?: memory.volume(id, VolumeKind.DIRECT_HARDWARE)?.let { (1.0 - it) * DacVolume.FLOOR_DB }
+            ?: return
+        val saved = memory.volume(id, VolumeKind.DIRECT_SOFTWARE)
+        val start = DacMemory.softwareStart(saved, attenuationDb)
+        if (start < DacMemory.startLevel(saved)) memory.saveVolume(id, VolumeKind.DIRECT_SOFTWARE, start)
     }
 
     private fun refreshRateSwitching(context: Context) {

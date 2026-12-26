@@ -263,4 +263,19 @@ class DacMemoryTest {
         memory.clear()
         assertEquals(false, memory.hasSavedCompatibilityMode(dac))
     }
+
+    @Test
+    fun softwareVolumeTakesOverWithoutGettingLouder() {
+        fun gainDb(level: Float) = 20 * Math.log10(BitPerfectPcm.softwareGain(level))
+        // The DAC stood lower than the usual start: that is kept.
+        assertEquals(-54.0, gainDb(DacMemory.softwareStart(null, -54.0)), 0.01)
+        assertEquals(-48.0, gainDb(DacMemory.softwareStart(0.9f, -48.0)), 0.01)
+        // It stood higher: the usual start, never louder than the listener's own level or 40%.
+        assertEquals(DacMemory.START_CAP, DacMemory.softwareStart(null, 0.0), 0f)
+        assertEquals(0.3f, DacMemory.softwareStart(0.3f, -6.0), 0f)
+        // Lower than software volume reaches: its quietest level, and nothing odd from odd readings.
+        assertEquals(0.01f, DacMemory.softwareStart(null, -80.0), 0f)
+        assertEquals(DacMemory.START_CAP, DacMemory.softwareStart(null, Double.NaN), 0f)
+        assertEquals(DacMemory.START_CAP, DacMemory.softwareStart(null, 6.0), 0f)
+    }
 }
