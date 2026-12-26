@@ -78,8 +78,9 @@ internal class HardwareVolumeFacts(private val store: Store, private val appVers
  * Opens a DAC so that it is never left near-silent.
  *
  * Every DAC is turned down before it plays. One that then loses its volume control stays turned
- * down, with nothing left to turn it up. It is closed, which gives it its own level back, and
- * opened once more without touching its volume. A DAC whose control works is opened once.
+ * down, even once closed: usbdac gives a level back only through a control it still has. It is
+ * opened once more without being turned down, and [open] then gives it its own level back
+ * ([giveBackOwnLevel]). A DAC whose control works is opened once.
  */
 internal fun <T> openNeverStuckQuiet(
     ignoreVolume: Boolean,
@@ -94,4 +95,17 @@ internal fun <T> openNeverStuckQuiet(
     onControlLost()
     close(opened)
     return open(true)
+}
+
+/**
+ * Gives a DAC the level it had before usbdac first turned it down, when an earlier open left it there.
+ *
+ * Only for an open that did not turn the DAC down itself ([keptLevel]), and before anything plays.
+ * [handBack] writes the level the DAC reported then, never a chosen one, and returns whether it had to.
+ */
+internal fun giveBackOwnLevel(keptLevel: Boolean, handBack: () -> Boolean, log: (String) -> Unit) {
+    if (!keptLevel) return
+    runCatching(handBack)
+        .onSuccess { if (it) log("USB volume: the DAC got its own level back") }
+        .onFailure { log("USB volume: could not give the DAC its own level back") }
 }

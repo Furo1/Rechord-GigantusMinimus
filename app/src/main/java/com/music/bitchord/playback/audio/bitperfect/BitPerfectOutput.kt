@@ -3155,6 +3155,10 @@ internal object BitPerfectOutput {
             }
         } catch (failed: BitPerfectTransportException) {
             val volumeAnswer = failed.usbFailure?.let { answerMissingVolume(context, device, reopen, it) }
+            if (failed.usbFailure == UsbFailureClass.VOLUME && volumeAnswer == UsbFailureClass.DENIED) {
+                // Android plays next, and must not find the DAC turned down.
+                UsbdacDirectTransport.restoreOwnLevel(context, device, options)
+            }
             val error = if (volumeAnswer == failed.usbFailure) {
                 failed
             } else {

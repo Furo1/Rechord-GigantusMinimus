@@ -881,11 +881,15 @@ internal object UsbdacSessionHost {
         UsbBufferProfile.LOW_CPU -> 120
     }
 
-    /** Opens a `dev.usbdac.DacSession` off the main thread and caches its capabilities. */
+    /**
+     * Opens a `dev.usbdac.DacSession` off the main thread and caches its capabilities, unless
+     * [remember] is off for a session that must not change what is known about the DAC.
+     */
     fun openSession(
         context: Context,
         device: UsbDevice,
         options: UsbdacSessionOptions,
+        remember: Boolean = true,
     ): DacSession {
         if (!UsbdacNativeGuard.available) {
             throw BitPerfectTransportException("unsupported", kind = FailureKind.FORMAT_REJECTED)
@@ -898,7 +902,7 @@ internal object UsbdacSessionHost {
         val config = buildConfig(options)
         return try {
             val session = UsbDac.open(context.applicationContext, info, config)
-            rememberCapabilities(device.deviceId, session.capabilities)
+            if (remember) rememberCapabilities(device.deviceId, session.capabilities)
             session
         } catch (error: DacException) {
             throw mapException(error, claimed = error.code != DacErrorCode.PERMISSION_DENIED && error.code != DacErrorCode.BUSY)

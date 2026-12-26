@@ -66,6 +66,8 @@ class HardwareVolumeFactsTest {
         var levelDb = OWN_LEVEL
         var closed = 0
         val opens = mutableListOf<Boolean>()
+        val log = mutableListOf<String>()
+        private var hasControl = false
 
         fun open(): Boolean = openNeverStuckQuiet(
             ignoreVolume = facts.known(dac) == HardwareVolume.UNUSABLE,
@@ -73,14 +75,18 @@ class HardwareVolumeFactsTest {
                 opens += ignore
                 val kept = ignore || facts.known(dac) == HardwareVolume.MISSING
                 if (!kept) levelDb = -40.0
+                // The original level stays on record until it is given back.
+                giveBackOwnLevel(kept, handBack = { (levelDb != OWN_LEVEL).also { levelDb = OWN_LEVEL } }, log = { log += it })
                 val control = listsControl && (kept || takesLevel)
+                hasControl = control
                 (control && !ignore).also { lastOpen = Triple(control, kept, ignore) }
             },
             lostControl = { control -> !control && !lastOpen.second },
             onControlLost = { facts.noteUnusable(dac) },
             close = {
                 closed++
-                levelDb = OWN_LEVEL
+                // As usbdac does: without a control, closing leaves the DAC where it is.
+                if (hasControl) levelDb = OWN_LEVEL
             },
         ).also { facts.noteOpened(dac, lastOpen.first, lastOpen.second, lastOpen.third) }
 
@@ -93,6 +99,7 @@ class HardwareVolumeFactsTest {
         repeat(3) { assertTrue(healthy.open()) }
         assertEquals(listOf(false, false, false), healthy.opens)
         assertEquals(0, healthy.closed)
+        assertTrue("its level is not given back while it plays", healthy.log.isEmpty())
         assertEquals(HardwareVolume.USABLE, facts.known(dac))
     }
 
@@ -109,6 +116,7 @@ class HardwareVolumeFactsTest {
         assertEquals(OWN_LEVEL, stuck.levelDb, 0.0)
         assertEquals(listOf(false, true, true), stuck.opens)
         assertEquals(1, stuck.closed)
+        assertEquals("given back once", 1, stuck.log.size)
     }
 
     @Test
@@ -152,6 +160,22 @@ class HardwareVolumeFactsTest {
         }
         assertEquals(2, opens)
         assertEquals(HardwareVolume.UNUSABLE, facts.known(dac))
+    }
+
+    @Test
+    fun aLevelIsOnlyGivenBackToADacThatWasNotTurnedDownByThisOpen() {
+        var asked = 0
+        giveBackOwnLevel(keptLevel = false, handBack = { asked++; true }, log = {})
+        assertEquals(0, asked)
+        giveBackOwnLevel(keptLevel = true, handBack = { asked++; true }, log = {})
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun aDacThatRefusesItsOwnLevelStillOpens() {
+        val log = mutableListOf<String>()
+        giveBackOwnLevel(keptLevel = true, handBack = { error("control transfer") }, log = { log += it })
+        assertEquals(1, log.size)
     }
 
     private companion object {

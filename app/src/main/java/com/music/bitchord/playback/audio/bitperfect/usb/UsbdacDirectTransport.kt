@@ -1050,6 +1050,29 @@ internal class UsbdacDirectTransport private constructor(
             )
         }
 
+        /** Reads the control directly: these options hide it from everything else. */
+        private fun giveBackLevelOf(session: DacSession, options: UsbdacSessionOptions) = giveBackOwnLevel(
+            keptLevel = options.keepsStartupVolume,
+            handBack = { session.volume?.handBack() == true },
+            log = AppDiagnostics::recordUsb,
+        )
+
+        /**
+         * Gives a DAC its own level back when Direct USB will not play on it: a required volume
+         * control was lost as the DAC was turned down, and Android plays next.
+         */
+        fun restoreOwnLevel(context: Context, device: UsbDevice, options: UsbdacSessionOptions) {
+            runCatching {
+                val untouched = options.copy(requireHardwareVolume = false, leaveVolumeAlone = true)
+                val session = UsbdacSessionHost.openSession(context, device, untouched, remember = false)
+                try {
+                    giveBackLevelOf(session, untouched)
+                } finally {
+                    UsbdacSessionHost.closeSessionTracked(device.deviceId, session, HandBack.RESTORE_ORIGINAL)
+                }
+            }.onFailure { Log.w(TAG, "Could not check the DAC's own level", it) }
+        }
+
         private fun openOnce(
             context: Context,
             device: UsbDevice,
@@ -1069,6 +1092,7 @@ internal class UsbdacDirectTransport private constructor(
         ): UsbdacDirectTransport {
             val beforeSessionTasks = UsbdacHintSession.snapshotTaskIds()
             var session = UsbdacSessionHost.openSession(context, device, sessionOptions)
+            giveBackLevelOf(session, sessionOptions)
             var sessionWorkerTids = UsbdacHintSession.discoverNativeWorkerTids(
                 beforeSessionTasks,
                 UsbdacHintSession.snapshotTaskIds(),
@@ -1135,6 +1159,7 @@ internal class UsbdacDirectTransport private constructor(
                             )
                             if (fallbackPrep != null) {
                                 session = fallbackPrep.first.session
+                                giveBackLevelOf(session, sessionOptions)
                                 sessionWorkerTids = UsbdacHintSession.discoverNativeWorkerTids(
                                     beforeFallbackTasks,
                                     UsbdacHintSession.snapshotTaskIds(),
@@ -1156,6 +1181,7 @@ internal class UsbdacDirectTransport private constructor(
                                 // Reopen original session so convert=true or clean FORMAT_REJECTED runs normally.
                                 val beforeReopenTasks = UsbdacHintSession.snapshotTaskIds()
                                 session = UsbdacSessionHost.openSession(context, device, sessionOptions)
+                                giveBackLevelOf(session, sessionOptions)
                                 sessionWorkerTids = UsbdacHintSession.discoverNativeWorkerTids(
                                     beforeReopenTasks,
                                     UsbdacHintSession.snapshotTaskIds(),
