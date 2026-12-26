@@ -703,6 +703,7 @@ internal class BitPerfectAudioSink(
             resumeRetryAtMs = 0L
         }
         playing = true
+        noteDataWait(resumed = true)
         guardsKept = false
         pausedAtMs = null
         focusPollScheduled = false
@@ -761,6 +762,7 @@ internal class BitPerfectAudioSink(
     private fun releaseKeptGuards() {
         if (!guardsKept || playing) return
         if (!outputs.pausedByListener() && clock() - guardsKeptSinceMs < GUARD_LIMIT_MS) return
+        noteDataWait(resumed = false)
         guardsKept = false
         pausedAtMs = clock()
         try {
@@ -770,6 +772,12 @@ internal class BitPerfectAudioSink(
         }
         dropRetryGuards()
         wakeForIdleRelease()
+    }
+
+    private fun noteDataWait(resumed: Boolean) {
+        if (!guardsKept || (resumed && outputs.pausedByListener())) return
+        val waited = clock() - guardsKeptSinceMs
+        if (waited >= DATA_WAIT_REPORT_MS) outputs.noteDataWait(waited, resumed)
     }
 
     private fun wakeForIdleRelease() {
@@ -1261,6 +1269,9 @@ internal class BitPerfectAudioSink(
         /** How soon, and then how often, a wait for data asks whether it has become a pause. */
         private const val GUARD_FIRST_CHECK_MS = 100L
         private const val GUARD_CHECK_MS = 1_000L
+
+        /** A wait for data at least this long is worth a line in the log. */
+        internal const val DATA_WAIT_REPORT_MS = 10_000L
 
         /** A wait for data longer than this counts as a pause: the DAC and the phone are let go. */
         internal const val GUARD_LIMIT_MS = 5 * 60_000L

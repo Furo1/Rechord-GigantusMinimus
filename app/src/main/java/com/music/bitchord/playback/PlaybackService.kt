@@ -118,6 +118,7 @@ import com.music.bitchord.playback.audio.SessionDsp
 import com.music.bitchord.playback.session.AudioEffectSessionAdvertiser
 import com.music.bitchord.playback.resolve.PlaybackStreamResolver
 import com.music.bitchord.playback.diagnostics.NerdStatsPublisher
+import com.music.bitchord.playback.diagnostics.PlaybackMemoryReport
 import com.music.bitchord.playback.cache.ReadAheadController
 import com.music.bitchord.playback.progress.ProgressReporter
 import com.music.bitchord.playback.queue.SessionQueue
@@ -217,18 +218,18 @@ class PlaybackService : MediaLibraryService() {
 
     private fun memoryUnderPressure(): Boolean = memoryBudget.isUnderPressure(usedHeapBytes())
 
+    private val memoryReport by lazy { PlaybackMemoryReport(scope, { trackAnalyzer.loadedModels }) }
+
     private fun recordPlaybackMemory(reason: String) {
         val active = bufferControls[player]?.allocatedBytes ?: 0
         val standby = bufferControls[spare]?.allocatedBytes ?: 0
         val quality = bufferControls[qualityCheckPlayer]?.allocatedBytes ?: 0
         val output = AudioOutputStatus.current.value
         // Where the rest of the process memory sits: the artwork cache and the native heap.
-        val artwork = runCatching { coil3.SingletonImageLoader.get(this).memoryCache?.size }.getOrNull() ?: 0
-        AppDiagnostics.record(
-            "Playback memory ($reason): heap ${usedHeapBytes()}/${runtime.maxMemory()} B, " +
-                "artwork cache $artwork B, native ${android.os.Debug.getNativeHeapAllocatedSize()} B, " +
-                "active $active B, standby $standby B, quality $quality B, " +
-                "route ${output.routeKind.name}, " +
+        val artwork = runCatching { coil3.SingletonImageLoader.get(this).memoryCache?.size }.getOrNull() ?: 0L
+        memoryReport.record(
+            reason, usedHeapBytes(), runtime.maxMemory(), artwork, PlaybackMemoryReport.Buffers(active, standby, quality),
+            "route ${output.routeKind.name}, " +
                 "transport ${output.transportType.name}, mode ${configuredBitPerfectMode.name}, " +
                 "effective ${AppSettings.effectiveBitPerfectMode().name}, atmos ${if (AppSettings.dolbyAtmos.value) "on" else "off"}",
         )

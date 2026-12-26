@@ -22,12 +22,14 @@ class BackgroundGuardTest {
     private var steady = 0
     private var timeouts = 0
     private val releasedGuards = mutableListOf<Long>()
+    private val dataWaits = mutableListOf<Pair<Long, Boolean>>()
     private val fake = BitPerfectAudioSinkTest.FakeOutputs().apply { driver = BitPerfectDriver.USB_DIRECT }
     private val outputs = object : BitPerfectOutputs by fake {
         override fun pausedByListener() = paused
         override fun retriesDirectUsb() = true
         override fun failoverLimitMs() = LIMIT_MS
         override fun reopenPending() = fake.pendingNormal
+        override fun noteDataWait(waitedMs: Long, resumed: Boolean) { dataWaits += waitedMs to resumed }
         override fun onPlayedSteadily(transport: BitPerfectTransport) { steady++ }
         override fun releaseGuards(generation: Long) { releasedGuards += generation }
         override fun onFailoverTimeout(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any) { timeouts++ }
@@ -68,6 +70,19 @@ class BackgroundGuardTest {
         assertEquals(0, transport.pauseCalls)
         sink.play()
         assertTrue(transport.playing)
+    }
+
+    @Test fun aLongWaitForDataIsReportedOnceAndAShortOneIsNot() {
+        start()
+        sink.pause()
+        now += BitPerfectAudioSink.DATA_WAIT_REPORT_MS - 1
+        sink.play()
+        assertTrue(dataWaits.isEmpty())
+
+        sink.pause()
+        now += 150_000
+        sink.play()
+        assertEquals(listOf(150_000L to true), dataWaits)
     }
 
     @Test fun theListenersPauseLetsThePhoneSleep() {

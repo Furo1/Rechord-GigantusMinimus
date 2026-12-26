@@ -185,6 +185,9 @@ internal interface BitPerfectOutputs {
     /** Lets the phone sleep again after a [BitPerfectTransport.closeForRetry] that led nowhere. */
     fun releaseGuards(generation: Long) = Unit
 
+    /** Playback stood still for [waitedMs] with no audio data; [resumed] when the data came. */
+    fun noteDataWait(waitedMs: Long, resumed: Boolean) = Unit
+
     /** Counts the listener's play and pause presses; see [FocusHandoff]. */
     fun listenerActions(): Int = 0
 }
@@ -1058,6 +1061,15 @@ internal object BitPerfectOutput {
             override fun releaseGuards(generation: Long) {
                 UsbdacWakeLock.release(generation)
                 UsbdacSilentKeepAlive.release(generation)
+            }
+
+            override fun noteDataWait(waitedMs: Long, resumed: Boolean) {
+                val screenOn = app.getSystemService(android.os.PowerManager::class.java)?.isInteractive
+                com.music.bitchord.data.AppDiagnostics.recordUsb(
+                    "no audio data for ${waitedMs / 1_000} s, ${if (resumed) "then playing again" else "then treated as a pause"}: " +
+                        "screen ${if (screenOn == false) "off" else "on"}, " +
+                        "network ${if (com.music.bitchord.playback.AudioCache.isOffline()) "none" else "available"}",
+                )
             }
 
             override fun listenerActions() = focus.listenerActions
