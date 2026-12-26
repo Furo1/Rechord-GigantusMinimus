@@ -217,6 +217,7 @@ import com.music.bitchord.playback.audio.bitperfect.DacMemory
 import com.music.bitchord.playback.audio.bitperfect.DirectUsbBlockReason
 import com.music.bitchord.playback.audio.bitperfect.DsdTransportMode
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbDirectDevices
+import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacDirectTransport
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacTelemetry
 import com.music.bitchord.ui.components.BLUE_PATH_LABELS
 import com.music.bitchord.ui.components.directUsbBlockReasonText
@@ -913,6 +914,8 @@ internal fun SettingsUsbDacAudioSection(
                         icon = SfIcons.VolumeUp,
                         title = title,
                         subtitle = stringResource(R.string.usb_software_volume_subtitle),
+                        // Its last sentence says what happens to DSD, so it is never cut off.
+                        subtitleMaxLines = Int.MAX_VALUE,
                         checked = if (choosesPerDac) softwareVolumeChosen else softwareVolumeEnabled,
                         onCheckedChange = { enabled ->
                             if (choosesPerDac) {
@@ -1850,6 +1853,8 @@ internal fun bitPerfectSubtitle(mode: BitPerfectMode, status: BitPerfectOutput.S
         status.fallbackReason == "exclusive_unavailable" ||
             status.fallbackReason == BitPerfectOutput.DIRECT_ROUTED_TO_MIXER ->
             stringResource(R.string.bit_perfect_standard_output)
+        status.fallbackReason == UsbdacDirectTransport.CANNOT_OPEN_MESSAGE ->
+            stringResource(R.string.bit_perfect_usb_open_failed)
         status.fallbackReason != null -> stringResource(R.string.bit_perfect_status_unavailable, status.fallbackReason)
         mode == BitPerfectMode.USB_ANDROID -> stringResource(R.string.bit_perfect_status_usb_waiting)
         else -> stringResource(R.string.bit_perfect_status_waiting)

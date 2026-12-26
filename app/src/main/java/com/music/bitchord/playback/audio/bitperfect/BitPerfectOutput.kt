@@ -2106,6 +2106,25 @@ internal object BitPerfectOutput {
             DsdTransportMode.DOP
     }
 
+    /**
+     * Whether the DAC would get DSD at [dsdBitRate] as it is in the [chosen] mode, were it not for
+     * the app's own volume, which raw DSD cannot carry.
+     */
+    fun softwareVolumeBlocksRawDsd(
+        context: Context,
+        dsdBitRate: Int,
+        channels: Int,
+        chosen: UsbDsdMode,
+    ): Boolean {
+        if (dsdBitRate <= 0 || channels !in 1..2 || chosen == UsbDsdMode.PCM) return false
+        val device = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) ?: return false
+        val blocked = wantsSoftwareVolume(context, device) &&
+            !mayUseHardwareVolume(context, device) &&
+            !isFixedVolumeApproved(context, device)
+        return blocked &&
+            resolveDsdModeForDevice(context, device, dsdBitRate, channels, chosen) != DsdTransportMode.NONE
+    }
+
     private fun probeColdStartDsdCapabilitiesIfNeeded(context: Context, dsdBitRate: Int, channels: Int) {
         if (!UsbdacNativeGuard.available || dsdBitRate <= 0 || channels !in 1..2) return
         if (Looper.myLooper() == Looper.getMainLooper()) return

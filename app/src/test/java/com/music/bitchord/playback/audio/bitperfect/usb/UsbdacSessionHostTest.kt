@@ -539,6 +539,23 @@ class UsbdacSessionHostTest {
             ),
         )
         assertTrue(withoutHint.deductions.any { it.label == "DSD converted to PCM" })
+
+        val softwareVolume = com.music.bitchord.playback.audio.AudioFidelity.assess(
+            com.music.bitchord.playback.audio.AudioFidelity.Inputs(
+                routeKind = com.music.bitchord.playback.AudioRouting.Kind.USB,
+                verifiedTransportActive = true,
+                verifiedTransportExact = true,
+                dsd = true,
+                dsdBlockedBySoftwareVolume = true,
+                sourceRateHz = 176_400,
+                outputRateHz = 176_400,
+            ),
+        )
+        assertEquals(
+            listOf("DSD converted to PCM because USB software volume is on"),
+            softwareVolume.deductions.map { it.label },
+        )
+        assertEquals(withoutHint.score, softwareVolume.score)
     }
 
     @Test
