@@ -322,6 +322,7 @@ internal class AudioTrackTransportSession(
                     try {
                         restoreMixer()
                     } finally {
+                        lastReleaseAtMs = SystemClock.elapsedRealtime()
                         releases.end(release)
                         onReleased()
                     }
@@ -356,6 +357,12 @@ internal class AudioTrackTransportSession(
          * mixer setting is cleared, a normal track started there may never be heard.
          */
         val releasePending: Boolean get() = releases.pending
+
+        @Volatile private var lastReleaseAtMs: Long? = null
+
+        /** Time since an exclusive Android track let go of its output: 0 while one still is. */
+        val sinceReleaseMs: Long?
+            get() = if (releases.pending) 0L else lastReleaseAtMs?.let { SystemClock.elapsedRealtime() - it }
 
         private const val MAX_WRITE_FRAMES = 4096
         private const val ROUTE_CHECK_MS = 250L

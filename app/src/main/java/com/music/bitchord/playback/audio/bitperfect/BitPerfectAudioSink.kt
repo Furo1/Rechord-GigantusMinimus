@@ -175,6 +175,9 @@ internal class BitPerfectAudioSink(
     /** Normal output is taking over, so the DAC may switch before it is heard here again. */
     fun noteNormalOutput() = outputs.forgetLeadIn()
 
+    /** Normal output has let go of the DAC, which Android may take a moment to free. */
+    fun noteNormalOutputStopped() = outputs.noteNormalOutputStopped()
+
     /** Suppresses raw DSD briefly after a raw-DSD failure so re-prepare falls back to PCM. */
     fun noteRawDsdFailed() = outputs.noteRawDsdFailed()
 

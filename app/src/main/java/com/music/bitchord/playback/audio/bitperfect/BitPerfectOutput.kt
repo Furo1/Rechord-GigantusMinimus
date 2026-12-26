@@ -28,6 +28,7 @@ import com.music.bitchord.playback.audio.bitperfect.route.AndroidUsbSnapshot
 import com.music.bitchord.playback.audio.bitperfect.route.AndroidWarmup
 import com.music.bitchord.playback.audio.bitperfect.route.DeviceProfiles
 import com.music.bitchord.playback.audio.bitperfect.route.DeviceSnapshot
+import com.music.bitchord.playback.audio.bitperfect.route.MixerAnswerRetry
 import com.music.bitchord.playback.audio.bitperfect.route.OutputRoutePlanner
 import com.music.bitchord.playback.audio.bitperfect.route.OutputSupervisor
 import com.music.bitchord.playback.audio.bitperfect.route.RouteCandidate
@@ -156,6 +157,9 @@ internal interface BitPerfectOutputs {
 
     /** The DAC may have switched away, so the next open is due its silence again. */
     fun forgetLeadIn() = Unit
+
+    /** Normal output has let go of its Android track. */
+    fun noteNormalOutputStopped() = Unit
 
     /**
      * Stops [requester]'s output but keeps the DAC claimed for its next open. True
@@ -883,12 +887,12 @@ internal object BitPerfectOutput {
     private var routeExhausted = false
 
     /** Per-sink reopen/warmup timers so a spare crossfade sink cannot clobber the active sink. */
-    private class ReopenState {
+    private class ReopenState(arrival: UsbArrival) {
         @Volatile var directRetryAtMs = 0L
         @Volatile var policyReopenDirect = false
         @Volatile var androidPollAtMs = 0L
         @Volatile var androidWaitStartedAtMs: Long? = null
-        @Volatile var directMixerRetries = 0
+        val mixerAnswer = MixerAnswerRetry(arrival)
         @Volatile var failedDirectDepth: Int? = null
         /** The DAC's volume control went missing once in this stream and was given another chance. */
         @Volatile var volumeRetried = false
@@ -899,7 +903,7 @@ internal object BitPerfectOutput {
                 seenDetachGen = gen
                 androidPollAtMs = 0L
                 androidWaitStartedAtMs = null
-                directMixerRetries = 0
+                mixerAnswer.reset()
                 failedDirectDepth = null
             }
         }
@@ -909,7 +913,7 @@ internal object BitPerfectOutput {
             policyReopenDirect = false
             androidPollAtMs = 0L
             androidWaitStartedAtMs = null
-            directMixerRetries = 0
+            mixerAnswer.reset()
             failedDirectDepth = null
             volumeRetried = false
         }
@@ -920,7 +924,7 @@ internal object BitPerfectOutput {
     fun forContext(context: Context, playerToken: Any? = null): BitPerfectOutputs {
         val app = context.applicationContext
         val supervisor = OutputSupervisor(routeMemory)
-        val reopen = ReopenState().apply { seenDetachGen = detachGeneration }
+        val reopen = ReopenState(usbArrival).apply { seenDetachGen = detachGeneration }
         return object : BitPerfectOutputs {
             override fun canOpen(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any) =
                 canOpen(app, sampleRate, channels, sourceBits, requester)
@@ -1036,6 +1040,10 @@ internal object BitPerfectOutput {
                 this@BitPerfectOutput.onTransportAdvancing(app, transport)
 
             override fun forgetLeadIn() = this@BitPerfectOutput.forgetLeadIn()
+
+            override fun noteNormalOutputStopped() {
+                normalStoppedAtMs = android.os.SystemClock.elapsedRealtime()
+            }
 
             override fun park(requester: Any) = this@BitPerfectOutput.park(requester)
 
@@ -1372,7 +1380,10 @@ internal object BitPerfectOutput {
     private fun syncRouteMemory(context: Context, audio: AudioManager?): RouteMemory.UsbSettings {
         val settings = settingsSnapshot()
         if (routedSettings != settings) {
-            if (routedSettings != null) routeMemory.clear()
+            if (routedSettings != null) {
+                routeMemory.clear()
+                usbArrival.clearMixerOnly()
+            }
             routedSettings = settings
             routeExhausted = false
             clearPlannedSkipsLocked()
@@ -2281,13 +2292,14 @@ internal object BitPerfectOutput {
                                 candidate.driver == BitPerfectDriver.DIRECT_PCM &&
                                 !candidate.attachment.startsWith(WIRED_ATTACHMENT) &&
                                 error.message == DIRECT_ROUTED_TO_MIXER &&
-                                reopen.directMixerRetries < MAX_DIRECT_MIXER_WARMUP_RETRIES &&
-                                androidWarmupSince()?.let { it in 0L..AndroidWarmup.WINDOW_MS } == true &&
                                 usbAttachedNow(context)
-                            if (usbDirectMixerWarmup) {
-                                reopen.directMixerRetries++
-                                val now = android.os.SystemClock.elapsedRealtime()
-                                reopen.androidPollAtMs = now + AndroidWarmup.POLL_MS
+                            val mixerRetryMs = if (usbDirectMixerWarmup) {
+                                mixerAnswerDelay(audio, reopen, candidate)
+                            } else {
+                                null
+                            }
+                            if (mixerRetryMs != null) {
+                                reopen.androidPollAtMs = android.os.SystemClock.elapsedRealtime() + mixerRetryMs
                                 throw BitPerfectTransportException(
                                     error.message.orEmpty(), error, error.kind, awaitsHandback = true, retrySame = true,
                                 )
@@ -2339,7 +2351,7 @@ internal object BitPerfectOutput {
                     throw error
                 }
                 reopen.policyReopenDirect = false
-                reopen.directMixerRetries = 0
+                noteMixerAnswerOpened(reopen, opened, chosen)
                 androidUsb = opened !is UsbdacDirectTransport &&
                     opened.driver != BitPerfectDriver.ANDROID_MIXER &&
                     chosen?.attachment?.startsWith(WIRED_ATTACHMENT) == false
@@ -2535,6 +2547,51 @@ internal object BitPerfectOutput {
     private fun androidWarmupSince(): Long? {
         val now = android.os.SystemClock.elapsedRealtime()
         return AndroidWarmup.sinceChange(handback.sinceReleaseMs, usbArrival.seenAtMs?.let { now - it })
+    }
+
+    /** When normal output last let go of its Android track. */
+    @Volatile private var normalStoppedAtMs: Long? = null
+
+    /**
+     * As [androidWarmupSince], and also after our own Android tracks: any of them can still hold
+     * the DAC when the next one asks for it. Only for Android's mixer answers, never for the wait
+     * on a DAC that offers nothing at all.
+     */
+    private fun mixerAnswerSince(): Long? {
+        val now = android.os.SystemClock.elapsedRealtime()
+        return listOfNotNull(
+            androidWarmupSince(),
+            AudioTrackTransportSession.sinceReleaseMs,
+            normalStoppedAtMs?.let { now - it },
+        ).minOrNull()
+    }
+
+    /** How long to wait before Direct PCM is asked again; null to take Android's mixer as its answer. */
+    private fun mixerAnswerDelay(audio: AudioManager, reopen: ReopenState, candidate: RouteCandidate): Long? {
+        // An empty list means Android lists no limit.
+        val rates = MixerTransport.usbDevice(audio)?.sampleRates ?: intArrayOf()
+        val delay = reopen.mixerAnswer.next(
+            candidate.sampleRate, mixerAnswerSince(), rateListed = rates.isEmpty() || candidate.sampleRate in rates,
+        )
+        if (delay == null && reopen.mixerAnswer.exhausted) {
+            com.music.bitchord.data.AppDiagnostics.recordUsb(
+                "Direct PCM ${candidate.sampleRate} Hz: Android kept answering with its mixer after " +
+                    "${reopen.mixerAnswer.attempts} repeats; not waited for again on this connection",
+            )
+        }
+        return delay
+    }
+
+    private fun noteMixerAnswerOpened(reopen: ReopenState, opened: BitPerfectTransport, chosen: RouteCandidate?) {
+        val repeats = reopen.mixerAnswer.attempts
+        if (opened.driver == BitPerfectDriver.DIRECT_PCM && chosen?.attachment?.startsWith(WIRED_ATTACHMENT) == false &&
+            reopen.mixerAnswer.opened(chosen.sampleRate)
+        ) {
+            com.music.bitchord.data.AppDiagnostics.recordUsb(
+                "Direct PCM ${chosen.sampleRate} Hz opened exactly after $repeats repeats",
+            )
+        }
+        reopen.mixerAnswer.reset()
     }
 
     private fun usbAttachedNow(context: Context) =
@@ -3286,7 +3343,6 @@ internal object BitPerfectOutput {
         dacMemory(context).saveFailure(id, candidate, reason)
     }
 
-    private const val MAX_DIRECT_MIXER_WARMUP_RETRIES = 3
     private const val MIN_UNSUPPORTED_WARMUP_MS = 1_500L
 
     /**
