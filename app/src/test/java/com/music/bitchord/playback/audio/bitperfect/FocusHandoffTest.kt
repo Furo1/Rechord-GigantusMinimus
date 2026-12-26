@@ -36,6 +36,18 @@ class FocusHandoffTest {
     }
 
     @Test
+    fun onlyTheListenersOwnPlayIsReportedAsOne() {
+        var plays = 0
+        val tracked = FocusHandoff(onListenerPlay = { plays++ })
+        tracked.onPlayWhenReady(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+        tracked.onPlayWhenReady(true, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
+        assertEquals(0, plays)
+        tracked.onPlayWhenReady(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+        tracked.onPlayWhenReady(true, Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE)
+        assertEquals(2, plays)
+    }
+
+    @Test
     fun theListenersOwnPauseIsNotALoss() {
         focus.onPlayWhenReady(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
         assertFalse(focus.taken)

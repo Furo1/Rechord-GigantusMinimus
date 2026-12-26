@@ -265,13 +265,15 @@ class OutputSupervisorTest {
         assertFalse(supervisor.recordFailure(FailureKind.ROUTE_CHANGED, mayRetry = false, disconnected = true))
         assertFalse(supervisor.retrying)
 
-        // Mid-song bus glitch while still attached (disconnected = true, mayRetry = true):
-        // allows at most 1 reconnect and never stacks takeRetry on ROUTE_CHANGED.
+        // A DAC that drops and returns (disconnected = true, mayRetry = true): three returns in a
+        // row, then no more, and takeRetry is never stacked on ROUTE_CHANGED.
         supervisor.newStream()
         memory.clear()
-        assertEquals(BitPerfectDriver.USB_DIRECT, openUsb())
-        assertTrue(supervisor.recordFailure(FailureKind.ROUTE_CHANGED, mayRetry = true, disconnected = true))
-        assertFalse(supervisor.retrying)
+        repeat(3) {
+            assertEquals(BitPerfectDriver.USB_DIRECT, openUsb())
+            assertTrue(supervisor.recordFailure(FailureKind.ROUTE_CHANGED, mayRetry = true, disconnected = true))
+            assertFalse(supervisor.retrying)
+        }
         assertEquals(BitPerfectDriver.USB_DIRECT, openUsb())
         assertFalse(supervisor.recordFailure(FailureKind.ROUTE_CHANGED, mayRetry = true, disconnected = true))
         assertFalse(supervisor.retrying)

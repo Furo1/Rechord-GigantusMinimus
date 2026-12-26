@@ -226,4 +226,130 @@ class OutputReplayTest {
         assertTrue(play.offer())
         assertEquals(play.allSamples, play.normal.samples)
     }
+
+    // ---- A DAC that drops off USB and comes back ----------------------------------------------------
+
+    private fun playingDirect() = WorldPlayback(OutputWorld(BitPerfectMode.USB_DIRECT)).apply {
+        start()
+        assertTrue(offer())
+        world.opened.last().advance(2)
+        tick()
+    }
+
+    private fun WorldPlayback.assertSilentOnPhone() = assertTrue(normal.samples.isEmpty())
+
+    /** iFi, a loose cable: away for two seconds, and playback goes on where it was. */
+    @Test
+    fun aDacBackWithinThreeSecondsPlaysOnFromTheLastFrameHeard() {
+        val play = playingDirect()
+        play.world.dropDac()
+        play.tick()
+        assertTrue(play.world.opened.first().released)
+        play.pump(times = 20, step = 100)
+        assertTrue("waiting is not pausing", play.router.isBitPerfect)
+
+        play.world.returnDac()
+        play.pump(times = 8, step = 100)
+        assertEquals(2, play.world.opened.size)
+        // Two of the six frames were heard, so four are played again.
+        assertEquals(4L, play.world.opened.last().written)
+        assertEquals(0, play.world.pauses)
+        play.assertSilentOnPhone()
+    }
+
+    /** iFi: away for up to 16 seconds. */
+    @Test
+    fun aDacThatStaysAwayPausesOnceAndNothingReachesThePhoneSpeaker() {
+        val play = playingDirect()
+        play.world.dropDac()
+        play.pump(times = 29, step = 100)
+        assertEquals(0, play.world.pauses)
+        play.pump(times = 5, step = 100)
+        assertEquals(1, play.world.pauses)
+        play.assertSilentOnPhone()
+
+        // The player's pause arrives; the DAC returns much later and nothing plays by itself.
+        play.world.listenerPaused = true
+        play.router.pause()
+        play.world.returnDac()
+        play.pump(times = 100, step = 100)
+        assertEquals(1, play.world.opened.size)
+        assertEquals(1, play.world.pauses)
+        play.assertSilentOnPhone()
+    }
+
+    /** A replugged DAC needs the listener's permission again, which rarely takes under three seconds. */
+    @Test
+    fun aDacBackWithoutPermissionPauses() {
+        val play = playingDirect()
+        play.world.dropDac()
+        play.pump(times = 10, step = 100)
+        play.world.permission = false
+        play.world.returnDac()
+        play.pump(times = 24, step = 100)
+        assertEquals(1, play.world.pauses)
+        assertEquals(1, play.world.opened.size)
+        play.assertSilentOnPhone()
+    }
+
+    /** TC30 Pro (+3262s): lost while Android still lists it. */
+    @Test
+    fun aDacLostWhileStillListedIsClaimedAgainAfterItsSettle() {
+        val play = playingDirect()
+        play.world.dropDac(stillListed = true)
+        play.pump(times = 5, step = 100)
+        assertEquals("it may still be on its way out", 1, play.world.opened.size)
+        play.pump(times = 4, step = 100)
+        assertEquals(2, play.world.opened.size)
+        assertEquals(0, play.world.pauses)
+        play.assertSilentOnPhone()
+    }
+
+    /** The old TC30 Pro log: every connection drops again before a frame is heard. */
+    @Test
+    fun aDacThatKeepsDroppingPausesAfterThreeReturns() {
+        val play = WorldPlayback(OutputWorld(BitPerfectMode.USB_DIRECT))
+        play.start()
+        assertTrue(play.offer())
+        repeat(20) {
+            if (play.world.opened.last().fault == null) play.world.dropDac()
+            play.pump(times = 2, step = 100)
+            play.world.returnDac()
+            play.pump(times = 7, step = 100)
+        }
+        assertEquals("the first claim and three returns", 4, play.world.opened.size)
+        assertEquals(1, play.world.pauses)
+    }
+
+    @Test
+    fun aListenerWhoPausedIsNotWaitedFor() {
+        val play = playingDirect()
+        play.world.listenerPaused = true
+        play.router.pause()
+        play.world.dropDac()
+        play.tick()
+        assertFalse(play.world.returning.open)
+        assertEquals(1, play.world.opened.size)
+        play.assertSilentOnPhone()
+    }
+
+    /** A track change while the DAC is away waits like the track before it. */
+    @Test
+    fun theNextTrackWaitsForTheDacToo() {
+        val play = playingDirect()
+        play.world.dropDac()
+        play.pump(times = 5, step = 100)
+        play.router.flush()
+        play.configure(96_000)
+        play.offerNext()
+        play.assertSilentOnPhone()
+        play.world.returnDac()
+        repeat(8) {
+            play.world.now += 100
+            play.tick()
+        }
+        play.offerNext()
+        assertEquals(96_000, play.world.opened.last().sampleRate)
+        play.assertSilentOnPhone()
+    }
 }

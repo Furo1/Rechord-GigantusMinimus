@@ -54,7 +54,7 @@ Steering (`DirectRouting`):
 2. Each transport's watchdog requires real playback progress (1.5 s for AudioTrack and AAudio; 2.5 s for Direct USB, `UsbProgressWatchdog`). Written but unplayed audio does not count.
 3. On a fault the sink closes the device at its last confirmed frame and replays the rest into the next candidate, waiting for Android to reclaim a released USB DAC (`UsbHandback`, at most 3 s).
    A Direct USB open that fails after claiming the DAC also waits, at least 500 ms, before the next candidate. A track that starts during a handback waits too.
-   Direct USB that fails to open, to retune or while playing is claimed again on the same DAC, by kind of failure (`UsbFailureClass`), never by vendor or model. See **Direct USB retries** below. After a fault while playing, that claim tries the next wider container at the same rate first when it holds every bit. A rejected rate, a missing permission or a DAC no longer attached gets no retry.
+   Direct USB that fails to open, to retune or while playing is claimed again on the same DAC, by kind of failure (`UsbFailureClass`), never by vendor or model. See **Direct USB retries** below. After a fault while playing, that claim tries the next wider container at the same rate first when it holds every bit. A rejected rate or a missing permission gets no retry. A DAC that drops off USB is waited for; see **A DAC that drops off USB** below.
 4. With no candidate left, normal output takes the same retained audio. So does a track whose outputs have not confirmed audio within 4 s of playing time since the first fault (7 s while Direct USB is wanted and its DAC is attached). The next track tries Direct USB again.
 5. A changed policy (mode, settings or permission changed under an open Direct USB stream) is not a fault: the stream is planned again from the confirmed frame (see "Policy changes" below); normal output follows only when the new plan has nothing to open.
 
@@ -100,9 +100,22 @@ At most 8 per track, and all within the 7 s limit (`UsbRetryPolicy.BUDGET_MS`). 
 - **Learned facts** (hardware volume present, Extended after failures) apply at the next open. Only the listener's own choices reopen a stream that plays (`UsbdacSessionOptions.honours`).
 - **Upgrades.** A better copy found mid-track replaces the stream with a short gap; the DAC stays claimed. It waits while the DAC is being opened, and never happens in a party.
 
+### A DAC that drops off USB
+
+A loose cable or a DAC that restarts itself is often back at once. `DacReturnWindow` waits for it when Direct USB was playing and nobody had paused it:
+
+- The stream stays on the bit-perfect sink in silence, so nothing reaches the phone speaker. It waits up to 3 s for a DAC with the same vendor and product id (the device id changes) that ReChord may use, and 0.5 s more for it to settle. Then it claims the DAC and plays on from the last frame heard.
+- A DAC that needs its USB permission again counts as gone. Android forgets the permission at a real replug unless the listener ticked "always" in its dialog.
+- Without the DAC in time, playback pauses once, as for any unplug, and the pause is logged.
+- A DAC may return 3 times in a row. 10 s of steady playback gives the count back.
+- A pause, a stop, another output, or another app taking the audio ends the wait. A change of mode ends it too, and pauses when the DAC is still away.
+- While waiting, "becoming noisy" and the route change to the phone neither pause nor rebuild the player, and a late detach notice for the earlier connection is ignored.
+
+An Android output keeps its single reconnect.
+
 ### Keeping the phone awake on Direct USB
 
-The wake lock (`UsbdacWakeLock`) and the silent keep-alive track (`UsbdacSilentKeepAlive`, checked every 5 s) are held while playing, across a rate change, while waiting for data (at most 5 minutes) and while Direct USB is claimed again. They are let go when the listener pauses, the queue ends, another app takes the audio, the DAC leaves or another output takes over. `BitPerfectOutputs.pausedByListener` tells a pause from a wait, and the 60 s idle release counts from the pause. `RecoveryWakeLease` (15 s at most) covers any output while the player is stopped to recover from an error or be rebuilt.
+The wake lock (`UsbdacWakeLock`) and the silent keep-alive track (`UsbdacSilentKeepAlive`, checked every 5 s) are held while playing, across a rate change, while waiting for data (at most 5 minutes), while Direct USB is claimed again and while a DAC that dropped off USB is waited for. They are let go when the listener pauses, the queue ends, another app takes the audio, the DAC leaves or another output takes over. `BitPerfectOutputs.pausedByListener` tells a pause from a wait, and the 60 s idle release counts from the pause. `RecoveryWakeLease` (15 s at most) covers any output while the player is stopped to recover from an error or be rebuilt.
 
 ## DAC volume and saved settings
 

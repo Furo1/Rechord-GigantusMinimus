@@ -73,7 +73,10 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
         val candidate = current ?: return
         attempts.remove(candidate)
         playedSteadily = true
-        if (candidate.driver == BitPerfectDriver.USB_DIRECT) memory.noteDirectUsbPlayed()
+        if (candidate.driver == BitPerfectDriver.USB_DIRECT) {
+            disconnectLosses = 0
+            memory.noteDirectUsbPlayed()
+        }
     }
 
     /**
@@ -211,10 +214,10 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
      * Condemns the open candidate, or with [mayRetry] lets Direct USB try again
      * first ([retrying]) as far as [UsbRetryPolicy] allows for [usbFailure]. True when the plan still holds another to try.
      *
-     * On a physical disconnect ([disconnected]), forgive at most one reconnect
-     * while [mayRetry] is true (DAC still attached and had played audio); when
-     * [mayRetry] is false, stop immediately without probing stale pre-unplug
-     * candidates so playback pauses cleanly.
+     * On a physical disconnect ([disconnected]) with [mayRetry], Direct USB may return
+     * [MAX_DIRECT_RETURNS] times before it plays steadily again; an Android output is
+     * forgiven one reconnect. When [mayRetry] is false, stop immediately without probing
+     * stale pre-unplug candidates so playback pauses cleanly.
      */
     @Synchronized
     fun recordFailure(
@@ -227,7 +230,10 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
         current = null
         if (kind == FailureKind.ROUTE_CHANGED) {
             if (disconnected) {
-                if (mayRetry && disconnectLosses < MAX_DISCONNECT_ROUTE_LOSSES) {
+                val direct = candidate.driver == BitPerfectDriver.USB_DIRECT
+                val limit = if (direct) MAX_DIRECT_RETURNS else MAX_DISCONNECT_ROUTE_LOSSES
+                if (mayRetry && disconnectLosses < limit && (!direct || streamRetries < UsbRetryPolicy.MAX_PER_STREAM)) {
+                    if (direct) streamRetries++
                     disconnectLosses++
                     return true
                 }
@@ -258,6 +264,8 @@ internal class OutputSupervisor(private val memory: RouteMemory) {
         const val MAX_ROUTE_LOSSES = 2
         /** Physical disconnect losses forgiven per stream while the DAC is still attached. */
         const val MAX_DISCONNECT_ROUTE_LOSSES = 1
+        /** How often in a row Direct USB waits for a DAC that dropped off USB; see DacReturnWindow. */
+        const val MAX_DIRECT_RETURNS = 3
     }
 
     private fun hasRemaining(plan: RoutePlan) =

@@ -9,6 +9,8 @@ import androidx.media3.common.Player
  */
 internal class FocusHandoff(
     private val onTaken: () -> Unit = {},
+    /** The listener pressed play, here or from a remote. */
+    private val onListenerPlay: () -> Unit = {},
 ) {
     /** Lost until the listener acts, and lost until the other app finishes. */
     @Volatile
@@ -45,6 +47,7 @@ internal class FocusHandoff(
                 lasting = false
                 passing = false
                 listenerActions++
+                if (playWhenReady) onListenerPlay()
             }
         }
         if (!wasTaken && taken) onTaken()
