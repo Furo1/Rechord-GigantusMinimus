@@ -2152,4 +2152,10 @@
     <string name="sort_release_date">Data di uscita</string>
     <string name="sort_release_date_newest">Data di uscita (più recente)</string>
     <string name="sort_release_date_oldest">Data di uscita (meno recente)</string>
+    <string name="edit_album_tags">Modifica tag album</string>
+    <string name="batch_tags_mixed_placeholder">Valori multipli (invariato)</string>
+    <string name="batch_tags_saving_progress">Salvataggio %1$d / %2$d…</string>
+    <string name="batch_tags_saved_files">Tag aggiornati per %1$d brani</string>
+    <string name="batch_tags_saved_app_only">Tag salvati solo nell\'app per %1$d brani</string>
+    <string name="batch_tags_saved_mixed">%1$d file aggiornati (%2$d salvati solo nell\'app)</string>
 </resources>

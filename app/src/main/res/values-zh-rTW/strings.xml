@@ -2180,4 +2180,10 @@
     <string name="sort_release_date">發行日期</string>
     <string name="sort_release_date_newest">發行日期（最新）</string>
     <string name="sort_release_date_oldest">發行日期（最舊）</string>
+    <string name="edit_album_tags">編輯專輯標籤</string>
+    <string name="batch_tags_mixed_placeholder">多個值（未變更）</string>
+    <string name="batch_tags_saving_progress">正在儲存 %1$d / %2$d…</string>
+    <string name="batch_tags_saved_files">已更新 %1$d 首曲目的標籤</string>
+    <string name="batch_tags_saved_app_only">已為 %1$d 首曲目僅在應用程式內儲存標籤</string>
+    <string name="batch_tags_saved_mixed">已更新 %1$d 個檔案（%2$d 個僅在應用程式內儲存）</string>
 </resources>

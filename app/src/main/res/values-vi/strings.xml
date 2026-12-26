@@ -2120,4 +2120,10 @@
     <string name="sort_release_date">Ngày phát hành</string>
     <string name="sort_release_date_newest">Ngày phát hành (mới nhất)</string>
     <string name="sort_release_date_oldest">Ngày phát hành (cũ nhất)</string>
+    <string name="edit_album_tags">Chỉnh sửa thẻ album</string>
+    <string name="batch_tags_mixed_placeholder">Nhiều giá trị (không đổi)</string>
+    <string name="batch_tags_saving_progress">Đang lưu %1$d / %2$d…</string>
+    <string name="batch_tags_saved_files">Đã cập nhật thẻ cho %1$d bài hát</string>
+    <string name="batch_tags_saved_app_only">Đã lưu thẻ chỉ trong ứng dụng cho %1$d bài hát</string>
+    <string name="batch_tags_saved_mixed">Đã cập nhật %1$d tệp (%2$d chỉ lưu trong ứng dụng)</string>
 </resources>

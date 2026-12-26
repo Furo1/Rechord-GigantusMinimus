@@ -2218,4 +2218,10 @@
     <string name="sort_release_date">תאריך יציאה</string>
     <string name="sort_release_date_newest">תאריך יציאה (החדש ביותר)</string>
     <string name="sort_release_date_oldest">תאריך יציאה (הישן ביותר)</string>
+    <string name="edit_album_tags">עריכת תגיות אלבום</string>
+    <string name="batch_tags_mixed_placeholder">ערכים מרובים (ללא שינוי)</string>
+    <string name="batch_tags_saving_progress">שומר %1$d / %2$d…</string>
+    <string name="batch_tags_saved_files">התגיות עודכנו עבור %1$d רצועות</string>
+    <string name="batch_tags_saved_app_only">התגיות נשמרו באפליקציה בלבד עבור %1$d רצועות</string>
+    <string name="batch_tags_saved_mixed">%1$d קבצים עודכנו (%2$d נשמרו באפליקציה בלבד)</string>
 </resources>

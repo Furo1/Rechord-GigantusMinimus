@@ -2265,4 +2265,10 @@
     <string name="sort_release_date">Дата выхода</string>
     <string name="sort_release_date_newest">Дата выхода (сначала новые)</string>
     <string name="sort_release_date_oldest">Дата выхода (сначала старые)</string>
+    <string name="edit_album_tags">Изменить теги альбома</string>
+    <string name="batch_tags_mixed_placeholder">Несколько значений (без изменений)</string>
+    <string name="batch_tags_saving_progress">Сохранение %1$d / %2$d…</string>
+    <string name="batch_tags_saved_files">Теги обновлены для %1$d треков</string>
+    <string name="batch_tags_saved_app_only">Теги сохранены только в приложении для %1$d треков</string>
+    <string name="batch_tags_saved_mixed">Обновлено %1$d файлов (%2$d только в приложении)</string>
 </resources>
