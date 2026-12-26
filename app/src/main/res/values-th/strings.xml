@@ -1511,7 +1511,7 @@
     <string name="usb_volume_waiting">กำลังรอ USB โดยตรง · ใช้ระดับเสียงสื่อของ Android ระหว่างนี้</string>
     <string name="usb_volume_android">ระดับเสียงสื่อของ Android</string>
     <string name="usb_software_volume">ระดับเสียงซอฟต์แวร์ USB</string>
-    <string name="usb_software_volume_subtitle">ใช้แถบระดับเสียงของ ReChord สำหรับ DAC ที่ไม่มีตัวควบคุมระดับเสียงฮาร์ดแวร์</string>
+    <string name="usb_software_volume_subtitle">ใช้เมื่อ DAC ของคุณไม่มีตัวควบคุมระดับเสียง หรือระดับเสียงของ ReChord ไม่เปลี่ยนเสียง</string>
     <string name="usb_volume_fixed_permission">อนุญาตให้ใช้ระดับเสียงคงที่เป็นทางเลือก</string>
     <string name="bit_perfect_standard_output">เอาต์พุตเสียงมาตรฐาน</string>
     <string name="local_album_artists">ศิลปินอัลบั้ม</string>

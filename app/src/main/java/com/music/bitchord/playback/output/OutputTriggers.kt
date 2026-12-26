@@ -368,6 +368,7 @@ internal class OutputTriggers(
                 BitPerfectOutput.usbCompatibilityChoice.drop(1),
                 BitPerfectOutput.usbBufferProfileChoice.drop(1),
                 BitPerfectOutput.usbStrictClockChoice.drop(1),
+                BitPerfectOutput.usbSoftwareVolumeChoice.drop(1),
             ).collect {
                 if (AppSettings.effectiveBitPerfectMode() == BitPerfectMode.USB_DIRECT) {
                     listener.request(rebuild = true)

@@ -381,6 +381,8 @@ internal data class UsbdacSessionOptions(
     val preserveFixedStartupVolume: Boolean = false,
     /** The DAC's volume control is neither touched nor used, although it may list one. */
     val leaveVolumeAlone: Boolean = false,
+    /** The listener chose the app's volume for this DAC, which has a control of its own. */
+    val softwareVolumeChosen: Boolean = false,
     val quirkOverrides: List<QuirkOverride> = emptyList(),
     val captureFeedbackTrace: Boolean = true,
     /** [compatibilityMode] is what repeated failures taught us, not what the listener chose. */
@@ -399,6 +401,7 @@ internal data class UsbdacSessionOptions(
         dsdMode == current.dsdMode &&
             strictClockVerification == current.strictClockVerification &&
             bufferProfile == current.bufferProfile &&
+            softwareVolumeChosen == current.softwareVolumeChosen &&
             (compatibilityMode == current.compatibilityMode || current.compatibilityLearned)
 }
 

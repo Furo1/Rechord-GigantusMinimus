@@ -1506,7 +1506,7 @@
     <string name="usb_volume_waiting">ダイレクトUSBを待機中 · 代替出力ではAndroidのメディア音量を使用</string>
     <string name="usb_volume_android">Androidのメディア音量</string>
     <string name="usb_software_volume">USB ソフトウェア音量</string>
-    <string name="usb_software_volume_subtitle">ハードウェア音量のない DAC で ReChord の音量スライダーを使用します</string>
+    <string name="usb_software_volume_subtitle">DAC に音量調節機能がない場合、または ReChord の音量で音が変わらない場合に使用します</string>
     <string name="usb_volume_fixed_permission">代替出力として固定音量を許可</string>
     <string name="bit_perfect_standard_output">標準の音声出力</string>
     <string name="local_album_artists">アルバムアーティスト</string>

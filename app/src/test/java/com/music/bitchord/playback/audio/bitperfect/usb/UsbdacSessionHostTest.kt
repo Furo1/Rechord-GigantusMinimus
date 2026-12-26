@@ -985,6 +985,14 @@ class UsbdacSessionHostTest {
     }
 
     @Test
+    fun choosingSoftwareVolumeReopensTheStreamAndLearnedVolumeFactsDoNot() {
+        val opened = UsbdacSessionOptions()
+        assertFalse(opened.honours(opened.copy(softwareVolumeChosen = true, leaveVolumeAlone = true)))
+        assertTrue(opened.honours(opened.copy(leaveVolumeAlone = true)))
+        assertTrue(opened.honours(opened.copy(preserveFixedStartupVolume = true)))
+    }
+
+    @Test
     fun buildConfigKeepsStartupVolumeOnlyForKnownFixedVolumeDacs() {
         val defaultConfig = UsbdacSessionHost.buildConfig(UsbdacSessionOptions())
         assertEquals(StartupVolume.Attenuate(UsbdacSessionHost.STARTUP_CAP_DB), defaultConfig.startupVolume)

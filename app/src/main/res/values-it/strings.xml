@@ -1471,7 +1471,7 @@
     <string name="usb_volume_waiting">In attesa di USB diretto · Nel frattempo, volume multimediale Android</string>
     <string name="usb_volume_android">Volume multimediale Android</string>
     <string name="usb_software_volume">Volume software USB</string>
-    <string name="usb_software_volume_subtitle">Usa il cursore del volume di ReChord sui DAC privi di controllo volume hardware</string>
+    <string name="usb_software_volume_subtitle">Usalo se il tuo DAC non ha un controllo del volume, o se il volume di ReChord non cambia il suono</string>
     <string name="usb_volume_fixed_permission">Consenti il volume fisso come alternativa</string>
     <string name="bit_perfect_standard_output">Uscita audio standard</string>
     <string name="local_album_artists">Artisti degli album</string>

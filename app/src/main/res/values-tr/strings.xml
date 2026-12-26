@@ -1489,7 +1489,7 @@
     <string name="usb_volume_waiting">Doğrudan USB bekleniyor · Bu sırada Android medya ses düzeyi kullanılır</string>
     <string name="usb_volume_android">Android medya ses düzeyi</string>
     <string name="usb_software_volume">USB yazılım sesi</string>
-    <string name="usb_software_volume_subtitle">Donanım ses kontrolü olmayan DAC\'larda ReChord ses kaydırıcısını kullan</string>
+    <string name="usb_software_volume_subtitle">DAC\'ınızda ses kontrolü yoksa veya ReChord\'un sesi değiştirmiyorsa bunu kullanın</string>
     <string name="usb_volume_fixed_permission">Alternatif olarak sabit ses düzeyine izin ver</string>
     <string name="bit_perfect_standard_output">Standart ses çıkışı</string>
     <string name="local_album_artists">Albüm sanatçıları</string>

@@ -1580,7 +1580,7 @@
     <string name="usb_volume_waiting">Oczekiwanie na bezpośrednie USB · Tymczasowo głośność multimediów Androida</string>
     <string name="usb_volume_android">Głośność multimediów Androida</string>
     <string name="usb_software_volume">Głośność programowa USB</string>
-    <string name="usb_software_volume_subtitle">Używaj suwaka głośności ReChord na DAC bez sprzętowej regulacji głośności</string>
+    <string name="usb_software_volume_subtitle">Użyj, jeśli Twój DAC nie ma regulacji głośności albo jeśli głośność ReChord nie zmienia dźwięku</string>
     <string name="usb_volume_fixed_permission">Zezwól na stałą głośność w trybie awaryjnym</string>
     <string name="bit_perfect_standard_output">Standardowe wyjście audio</string>
     <string name="local_album_artists">Wykonawcy albumów</string>

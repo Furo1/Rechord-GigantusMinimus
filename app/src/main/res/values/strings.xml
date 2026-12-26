@@ -1450,7 +1450,7 @@
     <string name="usb_volume_waiting">Waiting for Direct USB · Android media volume during fallback</string>
     <string name="usb_volume_android">Android media volume</string>
     <string name="usb_software_volume">USB software volume</string>
-    <string name="usb_software_volume_subtitle">Use ReChord\'s volume slider on DACs with no hardware volume control</string>
+    <string name="usb_software_volume_subtitle">Use this if your DAC has no volume control, or if ReChord\'s volume doesn\'t change the sound</string>
     <string name="usb_volume_fixed_permission">Allow fixed-volume fallback</string>
     <string name="playlist_link_title" translatable="false">Import playlist from link</string>
     <string name="playlist_link_fetching" translatable="false">Reading playlist…</string>

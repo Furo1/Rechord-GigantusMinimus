@@ -816,6 +816,10 @@ internal fun SettingsUsbDacAudioSection(
         )
         val bitPerfectEnabled = bitPerfectMode != BitPerfectMode.OFF
         val hasVerifiedUsbHardwareVolume = dacVolume != null || usbHasHardwareVolume
+        // A DAC with its own volume control, or not opened yet, has its own choice; the shared switch is for the rest.
+        val softwareVolumeChosen by BitPerfectOutput.usbSoftwareVolumeChoice.collectAsStateWithLifecycle()
+        val choosesPerDac = hasVerifiedUsbHardwareVolume || softwareVolumeChosen ||
+            (fixedVolumeDevice?.volumeKnown == false && !softwareVolumeEnabled)
         val firstHeaderTop = if (pinFidelityHeader) 12.dp else 16.dp
         val usbSearchAlias = "${stringResource(R.string.playback)} ${stringResource(R.string.usb_dac_audio)}"
 
@@ -902,15 +906,21 @@ internal fun SettingsUsbDacAudioSection(
                     }
                 }
             }
-            if (bitPerfectMode == BitPerfectMode.USB_DIRECT && fixedVolumeDevice != null && !hasVerifiedUsbHardwareVolume) {
+            if (bitPerfectMode == BitPerfectMode.USB_DIRECT && fixedVolumeDevice != null) {
                 val title = stringResource(R.string.usb_software_volume)
-                row(title, "volume", "usb", "dac", "software", divided = false) {
+                row(title, "volume", "usb", "dac", "software", divided = hasVerifiedUsbHardwareVolume) {
                     SettingsSubRow(
                         icon = SfIcons.VolumeUp,
                         title = title,
                         subtitle = stringResource(R.string.usb_software_volume_subtitle),
-                        checked = softwareVolumeEnabled,
-                        onCheckedChange = AppSettings::setUsbSoftwareVolume,
+                        checked = if (choosesPerDac) softwareVolumeChosen else softwareVolumeEnabled,
+                        onCheckedChange = { enabled ->
+                            if (choosesPerDac) {
+                                BitPerfectOutput.chooseUsbSoftwareVolume(context, enabled)
+                            } else {
+                                AppSettings.setUsbSoftwareVolume(enabled)
+                            }
+                        },
                     )
                 }
             }

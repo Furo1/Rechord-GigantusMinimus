@@ -121,6 +121,23 @@ class HardwareVolumeFactsTest {
         assertEquals(HardwareVolume.MISSING, facts.known(dac))
     }
 
+    /** The Cayin RU6: every write is confirmed and none is heard, so the listener chose software volume. */
+    @Test
+    fun aDacLeftAloneByChoiceIsOpenedOnceAndNothingIsLearnedFromIt() {
+        facts.noteUsable(dac)
+        val opens = mutableListOf<Boolean>()
+        openNeverStuckQuiet(
+            ignoreVolume = true,
+            open = { opens += it },
+            lostControl = { true },
+            onControlLost = { facts.noteUnusable(dac) },
+            close = {},
+        )
+        facts.noteOpened(dac, control = true, kept = true, ignored = true)
+        assertEquals(listOf(true), opens)
+        assertEquals(HardwareVolume.USABLE, facts.known(dac))
+    }
+
     @Test
     fun theLossIsRememberedEvenWhenTheSecondOpenHasToWait() {
         var opens = 0

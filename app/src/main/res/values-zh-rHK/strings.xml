@@ -1500,7 +1500,7 @@
     <string name="usb_volume_waiting">等待直連 USB · 備援輸出使用 Android 媒體音量</string>
     <string name="usb_volume_android">Android 媒體音量</string>
     <string name="usb_software_volume">USB 軟件音量</string>
-    <string name="usb_software_volume_subtitle">為沒有硬件音量控制的 DAC 使用 ReChord 音量滑桿</string>
+    <string name="usb_software_volume_subtitle">DAC 沒有硬件音量控制，或 ReChord 音量無法改變聲音時使用</string>
     <string name="usb_volume_fixed_permission">允許改用固定音量</string>
     <string name="bit_perfect_standard_output">標準音訊輸出</string>
     <string name="local_album_artists">專輯演出者</string>

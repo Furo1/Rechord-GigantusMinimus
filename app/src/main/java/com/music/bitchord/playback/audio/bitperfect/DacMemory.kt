@@ -221,6 +221,11 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
 
     fun saveStrictClockVerification(id: DacId, strict: Boolean) = save(id, STRICT_CLOCK, strict.toString())
 
+    /** Whether the listener wants the app's volume on this DAC although it has a control of its own. */
+    fun softwareVolume(id: DacId): Boolean = first(id, SOFTWARE_VOLUME)?.toBooleanStrictOrNull() ?: false
+
+    fun saveSoftwareVolume(id: DacId, enabled: Boolean) = save(id, SOFTWARE_VOLUME, enabled.toString())
+
     fun bufferProfile(id: DacId, default: UsbBufferProfile = UsbBufferProfile.BALANCED): UsbBufferProfile =
         first(id, BUFFER_PROFILE)?.let { raw -> UsbBufferProfile.entries.firstOrNull { it.name == raw } } ?: default
 
@@ -271,6 +276,7 @@ internal class DacMemory(private val store: Store, private val stamp: String) {
         private const val COMPAT_MODE = "compat:"
         private const val STRICT_CLOCK = "strict_clk:"
         private const val BUFFER_PROFILE = "buf:"
+        private const val SOFTWARE_VOLUME = "own_vol_off:"
         private const val RECONNECT = "reconnect"
         private const val KEEP = "keep"
         private const val OLD_VOLUME = "vol:"

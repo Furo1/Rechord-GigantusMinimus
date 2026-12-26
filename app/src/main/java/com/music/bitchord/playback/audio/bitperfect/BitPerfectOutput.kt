@@ -871,7 +871,7 @@ internal object BitPerfectOutput {
         val hardwareKnownMissing = ctx != null && directDevice != null && !mayUseHardwareVolume(ctx, directDevice)
         val volumeApprovalNeeded = ctx != null && directDevice != null &&
             hardwareKnownMissing &&
-            !AppSettings.usbSoftwareVolume.value &&
+            !wantsSoftwareVolume(ctx, directDevice) &&
             !isFixedVolumeApproved(ctx, directDevice)
         _directUsbBlockReason.value = resolveBlockReason(
             configuredMode = configuredMode,
@@ -1108,7 +1108,13 @@ internal object BitPerfectOutput {
     }
 
     /** Fixed-volume approval belongs to a DAC, never to a global setting. */
-    data class FixedVolumeDevice(val key: String, val label: String, val approved: Boolean)
+    data class FixedVolumeDevice(
+        val key: String,
+        val label: String,
+        val approved: Boolean,
+        /** Whether it is known if the DAC has a volume control of its own; false until it first opens. */
+        val volumeKnown: Boolean,
+    )
     private const val FIXED_VOLUME_PREFS = "rechord_usb_fixed_volume_approvals"
     private val _fixedVolumeDevice = MutableStateFlow<FixedVolumeDevice?>(null)
     val fixedVolumeDevice: StateFlow<FixedVolumeDevice?> = _fixedVolumeDevice.asStateFlow()
@@ -1138,14 +1144,28 @@ internal object BitPerfectOutput {
         }
         val key = deviceKey(device)
         val approved = isFixedVolumeApproved(context, device)
-        val info = FixedVolumeDevice(key, device.productName?.takeIf(String::isNotBlank) ?: "USB DAC", approved)
+        val hardwareVolume = knownHardwareVolume(context, device)
+        val info = FixedVolumeDevice(
+            key,
+            device.productName?.takeIf(String::isNotBlank) ?: "USB DAC",
+            approved,
+            volumeKnown = hardwareVolume != HardwareVolume.UNKNOWN,
+        )
         _fixedVolumeDevice.value = info
         if (approved || _fixedVolumeApprovalRequest.value?.key != key) {
             _fixedVolumeApprovalRequest.value = null
         }
         // Only shown here. What is remembered is written after a real open, in one place.
-        _usbHasHardwareVolume.value = knownHardwareVolume(context, device) == HardwareVolume.USABLE
+        _usbHasHardwareVolume.value = hardwareVolume == HardwareVolume.USABLE &&
+            !choseSoftwareVolume(context, device)
     }
+
+    /** The listener turned software volume on for this DAC, although it has a control of its own. */
+    private fun choseSoftwareVolume(context: Context, device: UsbDevice): Boolean =
+        dacMemory(context).softwareVolume(usbDacId(device))
+
+    private fun wantsSoftwareVolume(context: Context, device: UsbDevice): Boolean =
+        AppSettings.usbSoftwareVolume.value || choseSoftwareVolume(context, device)
 
     private fun hardwareVolumeFacts(context: Context) = HardwareVolumeFacts(
         object : HardwareVolumeFacts.Store {
@@ -1172,7 +1192,7 @@ internal object BitPerfectOutput {
      * taken to have one: its first open finds out, and asks for approval without one.
      */
     private fun mayUseHardwareVolume(context: Context, device: UsbDevice): Boolean =
-        when (knownHardwareVolume(context, device)) {
+        !choseSoftwareVolume(context, device) && when (knownHardwareVolume(context, device)) {
             HardwareVolume.USABLE, HardwareVolume.UNKNOWN -> true
             HardwareVolume.MISSING, HardwareVolume.UNUSABLE -> false
         }
@@ -1598,7 +1618,10 @@ internal object BitPerfectOutput {
         // A DAC newly attached starts the window in which Android may not yet offer its outputs.
         // The first look only records what is already there.
         usbArrival.look(attachment?.deviceId, android.os.SystemClock.elapsedRealtime())
-        val usbSettings = RouteMemory.UsbSettings(attachment, AppSettings.usbSoftwareVolume.value)
+        val usbSettings = RouteMemory.UsbSettings(
+            attachment,
+            softwareVolume = usb?.let { wantsSoftwareVolume(context, it) } ?: AppSettings.usbSoftwareVolume.value,
+        )
         val previous = lastUsbSettings
         lastUsbSettings = usbSettings
         if (routeMemory.updateUsb(usbSettings)) {
@@ -3081,7 +3104,7 @@ internal object BitPerfectOutput {
                     asked = kind
                     memory.volume(id, kind) ?: memory.oldDirectVolume(id, legacy)
                 },
-                softwareVolume = AppSettings.usbSoftwareVolume.value,
+                softwareVolume = wantsSoftwareVolume(context, device),
                 options = options,
                 keepAliveSpeaker = context.getSystemService(AudioManager::class.java)
                     ?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
@@ -3668,6 +3691,11 @@ internal object BitPerfectOutput {
     private val _usbStrictClockChoice = MutableStateFlow(AppSettings.usbStrictClockVerification.value)
     val usbStrictClockChoice: StateFlow<Boolean> = _usbStrictClockChoice.asStateFlow()
 
+    private val _usbSoftwareVolumeChoice = MutableStateFlow(false)
+
+    /** Software volume chosen for the attached DAC although it has a volume control of its own. */
+    val usbSoftwareVolumeChoice: StateFlow<Boolean> = _usbSoftwareVolumeChoice.asStateFlow()
+
     private val _usbBufferProfileChoice = MutableStateFlow(AppSettings.usbBufferProfile.value)
     val usbBufferProfileChoice: StateFlow<UsbBufferProfile> = _usbBufferProfileChoice.asStateFlow()
 
@@ -3690,6 +3718,7 @@ internal object BitPerfectOutput {
             resolvedDevice.deviceId in autoExtendedDeviceIds &&
             (id == null || !memory.hasSavedCompatibilityMode(id))
         val compatibilityMode = if (learnedExtended) UsbCompatibilityMode.EXTENDED else configuredCompatibility
+        val softwareVolumeChosen = id?.let(memory::softwareVolume) == true
         val rememberedVolume = resolvedDevice?.let { hardwareVolumeFacts(context).known(deviceKey(it)) }
         return UsbdacSessionOptions(
             dsdMode = id?.let { memory.dsdMode(it, AppSettings.usbDsdMode.value) } ?: AppSettings.usbDsdMode.value,
@@ -3699,7 +3728,8 @@ internal object BitPerfectOutput {
             bufferProfile = id?.let { memory.bufferProfile(it, AppSettings.usbBufferProfile.value) }
                 ?: AppSettings.usbBufferProfile.value,
             preserveFixedStartupVolume = rememberedVolume == HardwareVolume.MISSING,
-            leaveVolumeAlone = rememberedVolume == HardwareVolume.UNUSABLE,
+            leaveVolumeAlone = rememberedVolume == HardwareVolume.UNUSABLE || softwareVolumeChosen,
+            softwareVolumeChosen = softwareVolumeChosen,
             quirkOverrides = resolvedDevice?.let { UsbdacSessionHost.quirkOverridesFor(it, compatibilityMode) }.orEmpty(),
             captureFeedbackTrace = true,
             compatibilityLearned = learnedExtended,
@@ -3713,6 +3743,7 @@ internal object BitPerfectOutput {
         _usbCompatibilityChoice.value = resolved.compatibilityMode
         _usbStrictClockChoice.value = resolved.strictClockVerification
         _usbBufferProfileChoice.value = resolved.bufferProfile
+        _usbSoftwareVolumeChoice.value = resolved.softwareVolumeChosen
     }
 
     @Synchronized
@@ -3777,6 +3808,20 @@ internal object BitPerfectOutput {
         rawDsdSuppressedUntilMs = 0L
         _usbBufferProfileChoice.value = profile
         cachedUsbOptions = resolveUsbOptions(context)
+        routeMemory.invalidate { it.driver == BitPerfectDriver.USB_DIRECT }
+        closeParkedAsync(detachParkedLocked())
+        UsbDirectDevices.onChanged?.invoke()
+    }
+
+    /** The app's volume instead of the attached DAC's own, for a DAC that ignores its own. */
+    @Synchronized
+    fun chooseUsbSoftwareVolume(context: Context, enabled: Boolean) {
+        val device = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) ?: return
+        dacMemory(context).saveSoftwareVolume(usbDacId(device), enabled)
+        rawDsdSuppressedUntilMs = 0L
+        _usbSoftwareVolumeChoice.value = enabled
+        cachedUsbOptions = resolveUsbOptions(context)
+        refreshFixedVolumeDevice(context, device)
         routeMemory.invalidate { it.driver == BitPerfectDriver.USB_DIRECT }
         closeParkedAsync(detachParkedLocked())
         UsbDirectDevices.onChanged?.invoke()

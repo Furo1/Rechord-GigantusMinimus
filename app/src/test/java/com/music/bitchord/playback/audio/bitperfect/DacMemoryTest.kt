@@ -41,6 +41,21 @@ class DacMemoryTest {
     }
 
     @Test
+    fun softwareVolumeIsOffUntilChosenAndBelongsToOneModel() {
+        assertEquals(false, memory.softwareVolume(dac))
+        memory.saveSoftwareVolume(dac, true)
+        assertEquals(true, memory.softwareVolume(dac))
+        // The serial number may not be readable at the next plug-in.
+        assertEquals(true, memory.softwareVolume(DacId.usb("1:2:maker:dac", "")))
+        assertEquals(false, memory.softwareVolume(DacId.usb("1:3:maker:dac", "A")))
+        memory.saveSoftwareVolume(dac, false)
+        assertEquals(false, memory.softwareVolume(dac))
+        memory.saveSoftwareVolume(dac, true)
+        memory.clear()
+        assertEquals(false, memory.softwareVolume(dac))
+    }
+
+    @Test
     fun savedLevelReturnsAndSilenceIsNeverSaved() {
         assertNull(memory.volume(dac, hardware))
         memory.saveVolume(dac, hardware, 0.7f)
