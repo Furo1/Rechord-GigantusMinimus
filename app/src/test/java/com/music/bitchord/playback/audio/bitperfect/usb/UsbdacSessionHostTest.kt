@@ -1003,5 +1003,15 @@ class UsbdacSessionHostTest {
             UsbdacSessionOptions(requireHardwareVolume = false, preserveFixedStartupVolume = true),
         )
         assertEquals(StartupVolume.Keep, knownFixedAllowed.startupVolume)
+
+        val leftAlone = UsbdacSessionHost.buildConfig(
+            UsbdacSessionOptions(requireHardwareVolume = false, leaveVolumeAlone = true),
+        )
+        assertEquals(StartupVolume.Keep, leftAlone.startupVolume)
+
+        val leftAloneStillRequired = UsbdacSessionHost.buildConfig(
+            UsbdacSessionOptions(requireHardwareVolume = true, leaveVolumeAlone = true),
+        )
+        assertEquals(StartupVolume.Attenuate(UsbdacSessionHost.STARTUP_CAP_DB), leftAloneStillRequired.startupVolume)
     }
 }

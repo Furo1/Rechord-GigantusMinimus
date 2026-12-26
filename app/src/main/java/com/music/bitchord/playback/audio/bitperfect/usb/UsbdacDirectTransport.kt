@@ -41,6 +41,7 @@ import dev.usbdac.DacSession
 import dev.usbdac.DacState
 import dev.usbdac.DacStream
 import dev.usbdac.DacStreamStats
+import dev.usbdac.DacVolume as UsbdacVolume
 import dev.usbdac.DsdDopOutput
 import dev.usbdac.HandBack
 import dev.usbdac.PcmOutput
@@ -98,8 +99,18 @@ internal class UsbdacDirectTransport private constructor(
 
     private val workerTids: IntArray = (sessionWorkerTids + streamWorkerTids).filter { it > 0 }.distinct().toIntArray()
 
+    /** The DAC's volume control, unless it is to be left alone. The only way to it here. */
+    private val volumeControl: UsbdacVolume? get() = volumeControlOf(session, options)
+
+    /** Whether the DAC lists a usable control, used here or not. */
+    val listsVolumeControl: Boolean get() = session.volume?.available == true
+
+    /** The DAC was not turned down when it was opened. */
+    val keptStartupVolume: Boolean get() = options.keepsStartupVolume
+    val leavesVolumeAlone: Boolean get() = options.leaveVolumeAlone
+
     val softwareVolume: Boolean =
-        softwareVolumePreference && dsdMode == DsdTransportMode.NONE && session.volume?.available != true
+        softwareVolumePreference && dsdMode == DsdTransportMode.NONE && volumeControl?.available != true
 
     val capabilities: DacCapabilities get() = session.capabilities
     val compatibilityMode: UsbCompatibilityMode get() = options.compatibilityMode
@@ -126,10 +137,10 @@ internal class UsbdacDirectTransport private constructor(
     override val generation: Long = nextTransportGeneration()
 
     val volume: HardwareVolumeSnapshot?
-        get() = UsbdacSessionHost.snapshotOf(session.volume)
+        get() = UsbdacSessionHost.snapshotOf(volumeControl)
 
     override val selectedVolumeMode: UsbVolumeMode = when {
-        session.volume?.available == true -> UsbVolumeMode.HARDWARE
+        volumeControl?.available == true -> UsbVolumeMode.HARDWARE
         softwareVolume && dsdMode == DsdTransportMode.NONE -> UsbVolumeMode.SOFTWARE
         else -> UsbVolumeMode.FIXED
     }
@@ -219,15 +230,15 @@ internal class UsbdacDirectTransport private constructor(
         scope = eventScope,
         control = object : HardwareVolumeWriter.Control {
             override fun setDb(db: Double) {
-                session.volume?.setDb(db)
+                volumeControl?.setDb(db)
             }
 
             override fun setMute(muted: Boolean) {
-                session.volume?.setMute(muted)
+                volumeControl?.setMute(muted)
             }
 
             override fun readDb(): Double? {
-                val vol = session.volume?.takeIf { it.available } ?: return null
+                val vol = volumeControl?.takeIf { it.available } ?: return null
                 return runCatching { vol.refresh().db }.getOrNull() ?: vol.knownState.value?.db
             }
         },
@@ -245,7 +256,7 @@ internal class UsbdacDirectTransport private constructor(
         }
         // DacVolume.setDb / setMute queue asynchronously onto usbdac's VolumeWriteQueue;
         // observe knownState so confirmed read-backs reconcile UI state once each write completes.
-        volumeStateJob = session.volume?.let { vol ->
+        volumeStateJob = volumeControl?.let { vol ->
             eventScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 vol.knownState.drop(1).collect { state ->
                     state?.let { volumeWriter.onConfirmed(it.db, it.muted) }
@@ -270,7 +281,7 @@ internal class UsbdacDirectTransport private constructor(
             validBits >= sourceBits
 
     fun setVolume(db: Double): HardwareVolumeSnapshot {
-        val vol = session.volume ?: throw IllegalStateException("DAC has no hardware volume")
+        val vol = volumeControl ?: throw IllegalStateException("DAC has no hardware volume")
         volumeWriter.setDb(db)
         UsbdacSessionHost.noteUserConfirmedVolumeDb(usbDeviceId, db)
         val clamped = db.coerceIn(vol.range.minDb, vol.range.maxDb)
@@ -289,7 +300,7 @@ internal class UsbdacDirectTransport private constructor(
     }
 
     fun setMute(muted: Boolean): HardwareVolumeSnapshot? {
-        val vol = session.volume?.takeIf { it.available && it.hasMute } ?: return null
+        val vol = volumeControl?.takeIf { it.available && it.hasMute } ?: return null
         volumeWriter.setMute(muted)
         optimisticMuted = muted
         val snap = UsbdacSessionHost.snapshotOf(vol) ?: return null
@@ -642,7 +653,7 @@ internal class UsbdacDirectTransport private constructor(
         savedLevel: ((VolumeKind) -> Float?)? = null,
     ): UsbdacDirectTransport {
         check(parked && !closed && !detached) { "USB DAC is not parked" }
-        val hadHwVolBefore = session.volume?.available == true
+        val hadHwVolBefore = volumeControl?.available == true
         val opened = try {
             openStreamOnSession(
                 session = session,
@@ -665,7 +676,7 @@ internal class UsbdacDirectTransport private constructor(
                 sessionWorkerTids = sessionWorkerTids,
                 unwrittenDb = volumeWriter.pendingDb,
                 restoreLateHardwareVolume = if (!hadHwVolBefore && savedLevel != null) {
-                    { restoreHardwareVolumeIfAvailable(session, usbDeviceId, savedLevel) }
+                    { restoreHardwareVolumeIfAvailable(volumeControl, usbDeviceId, savedLevel) }
                 } else {
                     null
                 },
@@ -763,7 +774,7 @@ internal class UsbdacDirectTransport private constructor(
                 if (!closed) {
                     optimisticDb = null
                     optimisticMuted = null
-                    val snap = UsbdacSessionHost.snapshotOf(session.volume)
+                    val snap = UsbdacSessionHost.snapshotOf(volumeControl)
                     BitPerfectOutput.onDirectUsbVolumeChanged(this, snap)
                 }
             }
@@ -805,7 +816,7 @@ internal class UsbdacDirectTransport private constructor(
         if (closed || parked) return
         optimisticDb = null
         optimisticMuted = null
-        BitPerfectOutput.onDirectUsbVolumeChanged(this, UsbdacSessionHost.snapshotOf(session.volume))
+        BitPerfectOutput.onDirectUsbVolumeChanged(this, UsbdacSessionHost.snapshotOf(volumeControl))
         if (result.stuckQuiet) {
             latch(TransportFailure(FailureKind.IO, VOLUME_UNAVAILABLE, usbFailure = UsbFailureClass.VOLUME))
         }
@@ -955,16 +966,19 @@ internal class UsbdacDirectTransport private constructor(
             return DacVolume.dbOf(snap, targetFraction).coerceIn(snap.minDb, ceiling)
         }
 
+        private fun volumeControlOf(session: DacSession, options: UsbdacSessionOptions): UsbdacVolume? =
+            session.volume.takeUnless { options.leaveVolumeAlone }
+
         /** What came of restoring a hardware level: [unwrittenDb] is one the DAC did not take yet. */
         private class VolumeRestore(val unwrittenDb: Double?)
 
         /** Writes the saved level before any audio; null when the DAC has no volume control. */
         private fun restoreHardwareVolumeIfAvailable(
-            session: DacSession,
+            control: UsbdacVolume?,
             deviceId: Int,
             savedLevel: (VolumeKind) -> Float?,
         ): VolumeRestore? {
-            val hwVol = session.volume?.takeIf { it.available } ?: return null
+            val hwVol = control?.takeIf { it.available } ?: return null
             val saved = savedLevel(VolumeKind.DIRECT_HARDWARE)
             val targetFraction = DacMemory.startLevel(saved)
             val snap = UsbdacSessionHost.snapshotOf(hwVol) ?: return VolumeRestore(null)
@@ -994,12 +1008,65 @@ internal class UsbdacDirectTransport private constructor(
             requestedDsdMode: DsdTransportMode = DsdTransportMode.NONE,
             preferWiderContainer: Boolean = false,
             preferredDepth: Int? = null,
+            /** Turning the DAC down lost its volume control; it is opened again without that. */
+            onVolumeControlLost: () -> Unit = {},
         ): UsbdacDirectTransport {
             val isDsd = dsdBitRate != null && options.dsdMode != UsbDsdMode.PCM
             val effectiveSoftwareVol = softwareVolume && !isDsd
-            val sessionOptions = options.copy(
-                requireHardwareVolume = !(allowFixedVolume || effectiveSoftwareVol),
+            val hardwareVolumeRequired = !(allowFixedVolume || effectiveSoftwareVol)
+            return openNeverStuckQuiet(
+                ignoreVolume = options.leaveVolumeAlone && !hardwareVolumeRequired,
+                open = { ignoreVolume ->
+                    openOnce(
+                        context = context,
+                        device = device,
+                        rate = rate,
+                        channels = channels,
+                        sourceBits = sourceBits,
+                        convert = convert,
+                        savedLevel = savedLevel,
+                        softwareVolume = softwareVolume,
+                        options = options,
+                        sessionOptions = options.copy(
+                            requireHardwareVolume = hardwareVolumeRequired,
+                            leaveVolumeAlone = ignoreVolume,
+                        ),
+                        keepAliveSpeaker = keepAliveSpeaker,
+                        dsdBitRate = dsdBitRate,
+                        requestedDsdMode = requestedDsdMode,
+                        preferWiderContainer = preferWiderContainer,
+                        preferredDepth = preferredDepth,
+                    )
+                },
+                // The stream is still paused here, so neither open is heard.
+                lostControl = { opened ->
+                    !hardwareVolumeRequired && !opened.keptStartupVolume && opened.volume == null
+                },
+                onControlLost = {
+                    AppDiagnostics.recordUsb("USB volume control lost when turned down; opening again without it")
+                    onVolumeControlLost()
+                },
+                close = { it.closeForRetry() },
             )
+        }
+
+        private fun openOnce(
+            context: Context,
+            device: UsbDevice,
+            rate: Int,
+            channels: Int,
+            sourceBits: Int,
+            convert: Boolean,
+            savedLevel: (VolumeKind) -> Float?,
+            softwareVolume: Boolean,
+            options: UsbdacSessionOptions,
+            sessionOptions: UsbdacSessionOptions,
+            keepAliveSpeaker: AudioDeviceInfo?,
+            dsdBitRate: Int?,
+            requestedDsdMode: DsdTransportMode,
+            preferWiderContainer: Boolean,
+            preferredDepth: Int?,
+        ): UsbdacDirectTransport {
             val beforeSessionTasks = UsbdacHintSession.snapshotTaskIds()
             var session = UsbdacSessionHost.openSession(context, device, sessionOptions)
             var sessionWorkerTids = UsbdacHintSession.discoverNativeWorkerTids(
@@ -1101,7 +1168,7 @@ internal class UsbdacDirectTransport private constructor(
                 }
                 val name = session.info.productName.ifBlank { device.productName?.takeIf(String::isNotBlank) ?: "USB DAC" }
                 // Apply saved listener level (hardware or software) before opening the stream.
-                val restoredBeforeStream = restoreHardwareVolumeIfAvailable(session, device.deviceId, savedLevel)
+                val restoredBeforeStream = restoreHardwareVolumeIfAvailable(volumeControlOf(session, sessionOptions), device.deviceId, savedLevel)
                 val initialSwLevel = if (restoredBeforeStream != null) {
                     DacMemory.START_CAP
                 } else {
@@ -1128,7 +1195,7 @@ internal class UsbdacDirectTransport private constructor(
                     sessionWorkerTids = sessionWorkerTids,
                     unwrittenDb = restoredBeforeStream?.unwrittenDb,
                     restoreLateHardwareVolume = if (restoredBeforeStream == null) {
-                        { restoreHardwareVolumeIfAvailable(session, device.deviceId, savedLevel) }
+                        { restoreHardwareVolumeIfAvailable(volumeControlOf(session, sessionOptions), device.deviceId, savedLevel) }
                     } else {
                         null
                     },

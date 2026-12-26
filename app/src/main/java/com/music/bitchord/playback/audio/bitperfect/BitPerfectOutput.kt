@@ -42,6 +42,8 @@ import com.music.bitchord.playback.audio.bitperfect.route.UsbArrival
 import com.music.bitchord.playback.audio.bitperfect.route.UsbDirectSnapshot
 import com.music.bitchord.playback.audio.bitperfect.route.WiredSnapshot
 import com.music.bitchord.playback.audio.bitperfect.usb.DacReturnWindow
+import com.music.bitchord.playback.audio.bitperfect.usb.HardwareVolume
+import com.music.bitchord.playback.audio.bitperfect.usb.HardwareVolumeFacts
 import com.music.bitchord.playback.audio.bitperfect.usb.ExactPcmSupport
 import com.music.bitchord.playback.audio.bitperfect.usb.PersistedDsdCapabilities
 import com.music.bitchord.playback.audio.bitperfect.usb.PersistedPcmCapabilities
@@ -380,7 +382,6 @@ internal object BitPerfectOutput {
     private const val LEGACY_VOLUME_PREFIX = "usb_sw_vol_"
     private const val USB_DSD_CAP_PREFIX = "usb_dsd_"
     private const val USB_PCM_CAP_PREFIX = "usb_pcm_"
-    private const val USB_HW_VOL_PREFIX = "usb_hw_vol_"
     private val probeExecutor = Executors.newSingleThreadExecutor { Thread(it, "ReChord-DAC-probe") }
 
     internal data class WiredCapabilities(
@@ -867,18 +868,7 @@ internal object BitPerfectOutput {
         val hasAndroidUsb = audio?.let(MixerTransport::usbDevice) != null
         val hasWired = audio?.let(ExclusiveTransport::wiredHiResDevice) != null
         val directPermitted = directDevice != null && usbManager.hasPermission(directDevice)
-        val hardwareKnownMissing = if (ctx != null && directDevice != null) {
-            val caps = UsbdacSessionHost.cachedCapabilities(directDevice.deviceId)
-            val prefs = ctx.getSharedPreferences(CAPABILITY_PREFS, Context.MODE_PRIVATE)
-            val prefKey = "usb_hw_vol_${deviceKey(directDevice)}"
-            when {
-                caps != null -> !caps.hasHardwareVolume
-                prefs.contains(prefKey) -> !prefs.getBoolean(prefKey, false)
-                else -> false
-            }
-        } else {
-            false
-        }
+        val hardwareKnownMissing = ctx != null && directDevice != null && !mayUseHardwareVolume(ctx, directDevice)
         val volumeApprovalNeeded = ctx != null && directDevice != null &&
             hardwareKnownMissing &&
             !AppSettings.usbSoftwareVolume.value &&
@@ -1153,18 +1143,39 @@ internal object BitPerfectOutput {
         if (approved || _fixedVolumeApprovalRequest.value?.key != key) {
             _fixedVolumeApprovalRequest.value = null
         }
-        val prefs = context.getSharedPreferences(CAPABILITY_PREFS, Context.MODE_PRIVATE)
-        val prefKey = "usb_hw_vol_$key"
-        val cachedCaps = UsbdacSessionHost.cachedCapabilities(device.deviceId)
         // Only shown here. What is remembered is written after a real open, in one place.
-        if (cachedCaps != null) {
-            _usbHasHardwareVolume.value = cachedCaps.hasHardwareVolume
-        } else if (prefs.contains(prefKey)) {
-            _usbHasHardwareVolume.value = prefs.getBoolean(prefKey, false)
-        } else {
-            _usbHasHardwareVolume.value = false
-        }
+        _usbHasHardwareVolume.value = knownHardwareVolume(context, device) == HardwareVolume.USABLE
     }
+
+    private fun hardwareVolumeFacts(context: Context) = HardwareVolumeFacts(
+        object : HardwareVolumeFacts.Store {
+            private val prefs = context.applicationContext
+                .getSharedPreferences(CAPABILITY_PREFS, Context.MODE_PRIVATE)
+
+            override fun flag(key: String) = if (prefs.contains(key)) prefs.getBoolean(key, false) else null
+            override fun version(key: String) = if (prefs.contains(key)) prefs.getInt(key, 0) else null
+            override fun putFlag(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
+            override fun putVersion(key: String, value: Int) = prefs.edit().putInt(key, value).apply()
+            override fun remove(key: String) = prefs.edit().remove(key).apply()
+        },
+        appVersion = BuildConfig.VERSION_CODE,
+    )
+
+    private fun knownHardwareVolume(context: Context, device: UsbDevice): HardwareVolume =
+        hardwareVolumeFacts(context).known(
+            deviceKey(device),
+            reported = UsbdacSessionHost.cachedCapabilities(device.deviceId)?.hasHardwareVolume,
+        )
+
+    /**
+     * Whether Direct USB may count on the DAC's own volume control. A DAC never opened before is
+     * taken to have one: its first open finds out, and asks for approval without one.
+     */
+    private fun mayUseHardwareVolume(context: Context, device: UsbDevice): Boolean =
+        when (knownHardwareVolume(context, device)) {
+            HardwareVolume.USABLE, HardwareVolume.UNKNOWN -> true
+            HardwareVolume.MISSING, HardwareVolume.UNUSABLE -> false
+        }
 
     private fun requestFixedVolumeApproval(context: Context, device: UsbDevice) {
         refreshFixedVolumeDevice(context, device)
@@ -1672,13 +1683,7 @@ internal object BitPerfectOutput {
         if (!inUse || !base.permitted || !UsbdacNativeGuard.available) return base
         val dsdBitRate = format.dsdBitRate
         val caps = UsbdacSessionHost.cachedCapabilities(device.deviceId)
-        val prefs = context.getSharedPreferences(CAPABILITY_PREFS, Context.MODE_PRIVATE)
-        val prefKey = "usb_hw_vol_${deviceKey(device)}"
-        // On a brand-new unseen DAC before DacSession opens, optimistically assume hardware
-        // volume so UsbdacSessionHost.openSession probes it; if absent, openStream throws
-        // VOLUME_UNAVAILABLE, caches false, and shows the Fixed Volume approval dialog.
-        val hardwareAvailable = caps?.hasHardwareVolume
-            ?: if (prefs.contains(prefKey)) prefs.getBoolean(prefKey, false) else true
+        val hardwareAvailable = mayUseHardwareVolume(context, device)
         if (dsdBitRate != null) {
             val options = resolveUsbOptions(context, device)
             val (known, resolved) = resolveDsdStateForDevice(context, device, dsdBitRate, format.channels, options)
@@ -2116,7 +2121,8 @@ internal object BitPerfectOutput {
                 context = context,
                 device = device,
                 capabilities = probed,
-                hasHardwareVolume = probed.hasHardwareVolume,
+                // Some DACs show their control only once a stream is open: a probe proves only that there is one.
+                noteVolume = { dac -> if (probed.hasHardwareVolume && !options.copy(requireHardwareVolume = false).keepsStartupVolume) noteUsable(dac) },
                 compatibilityMode = options.compatibilityMode,
                 expectedResetGen = capGen,
             )
@@ -2175,7 +2181,7 @@ internal object BitPerfectOutput {
         context: Context,
         device: UsbDevice,
         capabilities: dev.usbdac.DacCapabilities,
-        hasHardwareVolume: Boolean,
+        noteVolume: HardwareVolumeFacts.(dac: String) -> Unit,
         compatibilityMode: UsbCompatibilityMode,
         expectedResetGen: Long,
     ) {
@@ -2194,13 +2200,13 @@ internal object BitPerfectOutput {
                 existing = existing,
             )
             prefs.edit()
-                .putBoolean("$USB_HW_VOL_PREFIX$devKey", hasHardwareVolume)
                 .putString(
                     "$USB_DSD_CAP_PREFIX$devKey",
                     PersistedDsdCapabilities.from(capabilities, compatibilityMode).encode(),
                 )
                 .putString("$USB_PCM_CAP_PREFIX$devKey", pcm.encode())
                 .apply()
+            hardwareVolumeFacts(context).noteVolume(devKey)
         }
     }
 
@@ -2294,13 +2300,8 @@ internal object BitPerfectOutput {
         if (options.dsdMode == UsbDsdMode.PCM) return false
         val resolved = resolveDsdModeForDevice(context, device, dsdBitRate, channels, options.dsdMode)
         if (resolved == DsdTransportMode.NONE) return false
-        val liveCaps = UsbdacSessionHost.cachedCapabilities(device.deviceId)
-        val prefs = context.getSharedPreferences(CAPABILITY_PREFS, Context.MODE_PRIVATE)
-        val prefKey = "usb_hw_vol_${deviceKey(device)}"
-        val hardwareAvailable = liveCaps?.hasHardwareVolume
-            ?: if (prefs.contains(prefKey)) prefs.getBoolean(prefKey, false) else true
         val volMode = OutputRoutePlanner.volumeMode(
-            hardwareAvailable = hardwareAvailable,
+            hardwareAvailable = mayUseHardwareVolume(context, device),
             softwareEnabled = false,
             fixedApproved = isFixedVolumeApproved(context, device),
         )
@@ -3089,6 +3090,11 @@ internal object BitPerfectOutput {
                 requestedDsdMode = requestedDsdMode,
                 preferWiderContainer = retrying,
                 preferredDepth = preferredDepth,
+                onVolumeControlLost = {
+                    synchronized(this) {
+                        if (capabilityResetGen == capGen) hardwareVolumeFacts(context).noteUnusable(devKey)
+                    }
+                },
             ).also { direct ->
                 val mfr = runCatching { device.manufacturerName }.getOrNull()
                     ?.takeIf(String::isNotBlank)
@@ -3105,7 +3111,14 @@ internal object BitPerfectOutput {
                     context = context,
                     device = device,
                     capabilities = direct.capabilities,
-                    hasHardwareVolume = direct.volume != null,
+                    noteVolume = { dac ->
+                        noteOpened(
+                            dac = dac,
+                            control = direct.volume != null || (direct.leavesVolumeAlone && direct.listsVolumeControl),
+                            kept = direct.keptStartupVolume,
+                            ignored = direct.leavesVolumeAlone,
+                        )
+                    },
                     compatibilityMode = options.compatibilityMode,
                     expectedResetGen = capGen,
                 )
@@ -3176,10 +3189,10 @@ internal object BitPerfectOutput {
         failure: UsbFailureClass,
     ): UsbFailureClass {
         if (failure != UsbFailureClass.VOLUME) return failure
-        val prefs = context.getSharedPreferences(CAPABILITY_PREFS, Context.MODE_PRIVATE)
-        val prefKey = "$USB_HW_VOL_PREFIX${deviceKey(device)}"
+        val facts = hardwareVolumeFacts(context)
+        val key = deviceKey(device)
         val reported = UsbdacSessionHost.cachedCapabilities(device.deviceId)?.hasHardwareVolume == true
-        if ((reported || prefs.getBoolean(prefKey, false)) && !reopen.volumeRetried) {
+        if ((reported || facts.known(key) == HardwareVolume.USABLE) && !reopen.volumeRetried) {
             reopen.volumeRetried = true
             return failure
         }
@@ -3187,7 +3200,7 @@ internal object BitPerfectOutput {
         // A control the DAC itself lists is not remembered as missing, or one bad moment would
         // ask for approval on every later plug-in.
         if (!reported || approved) {
-            prefs.edit().putBoolean(prefKey, false).apply()
+            facts.noteMissing(key)
             _usbHasHardwareVolume.value = false
         }
         // Approved already: the next claim leaves the DAC at its own level.
@@ -3677,11 +3690,7 @@ internal object BitPerfectOutput {
             resolvedDevice.deviceId in autoExtendedDeviceIds &&
             (id == null || !memory.hasSavedCompatibilityMode(id))
         val compatibilityMode = if (learnedExtended) UsbCompatibilityMode.EXTENDED else configuredCompatibility
-        val knownNoHardwareVolume = resolvedDevice?.let { dev ->
-            val key = "$USB_HW_VOL_PREFIX${deviceKey(dev)}"
-            val capPrefs = context.getSharedPreferences(CAPABILITY_PREFS, Context.MODE_PRIVATE)
-            capPrefs.contains(key) && !capPrefs.getBoolean(key, true)
-        } == true
+        val rememberedVolume = resolvedDevice?.let { hardwareVolumeFacts(context).known(deviceKey(it)) }
         return UsbdacSessionOptions(
             dsdMode = id?.let { memory.dsdMode(it, AppSettings.usbDsdMode.value) } ?: AppSettings.usbDsdMode.value,
             compatibilityMode = compatibilityMode,
@@ -3689,7 +3698,8 @@ internal object BitPerfectOutput {
                 ?: AppSettings.usbStrictClockVerification.value,
             bufferProfile = id?.let { memory.bufferProfile(it, AppSettings.usbBufferProfile.value) }
                 ?: AppSettings.usbBufferProfile.value,
-            preserveFixedStartupVolume = knownNoHardwareVolume,
+            preserveFixedStartupVolume = rememberedVolume == HardwareVolume.MISSING,
+            leaveVolumeAlone = rememberedVolume == HardwareVolume.UNUSABLE,
             quirkOverrides = resolvedDevice?.let { UsbdacSessionHost.quirkOverridesFor(it, compatibilityMode) }.orEmpty(),
             captureFeedbackTrace = true,
             compatibilityLearned = learnedExtended,
@@ -3980,7 +3990,8 @@ internal object BitPerfectOutput {
                 context = context,
                 device = dev,
                 capabilities = retuned.capabilities,
-                hasHardwareVolume = retuned.volume != null,
+                // A change of format proves a control, never that there is none.
+                noteVolume = { dac -> if (retuned.volume != null && !retuned.keptStartupVolume) noteUsable(dac) },
                 compatibilityMode = compat,
                 expectedResetGen = capGen,
             )
@@ -4040,7 +4051,7 @@ internal object BitPerfectOutput {
                 it.startsWith(LEGACY_VOLUME_PREFIX) ||
                     it.startsWith(USB_DSD_CAP_PREFIX) ||
                     it.startsWith(USB_PCM_CAP_PREFIX) ||
-                    it.startsWith(USB_HW_VOL_PREFIX)
+                    it.startsWith(HardwareVolumeFacts.PREFIX)
             }
             prefs.edit().apply { staleKeys.forEach(::remove) }.apply()
             capabilityResetGen++

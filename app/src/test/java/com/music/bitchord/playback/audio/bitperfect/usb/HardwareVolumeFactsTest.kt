@@ -1,0 +1,143 @@
+package com.music.bitchord.playback.audio.bitperfect.usb
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HardwareVolumeFactsTest {
+    private class MapStore : HardwareVolumeFacts.Store {
+        val values = HashMap<String, Any>()
+        override fun flag(key: String) = values[key] as Boolean?
+        override fun version(key: String) = values[key] as Int?
+        override fun putFlag(key: String, value: Boolean) { values[key] = value }
+        override fun putVersion(key: String, value: Int) { values[key] = value }
+        override fun remove(key: String) { values.remove(key) }
+    }
+
+    private val store = MapStore()
+    private val facts = HardwareVolumeFacts(store, appVersion = 345)
+    private val dac = "1452:4362"
+
+    @Test
+    fun aWorkingControlIsRememberedUnderTheKeyOfEarlierVersions() {
+        assertEquals(HardwareVolume.UNKNOWN, facts.known(dac))
+        facts.noteOpened(dac, control = true, kept = false, ignored = false)
+        assertEquals(HardwareVolume.USABLE, facts.known(dac))
+        assertEquals(mapOf<String, Any>("usb_hw_vol_$dac" to true), store.values)
+    }
+
+    @Test
+    fun whatTheConnectedDacReportsComesBeforeWhatWasSaved() {
+        facts.noteMissing(dac)
+        assertEquals(HardwareVolume.USABLE, facts.known(dac, reported = true))
+        facts.noteUsable(dac)
+        assertEquals(HardwareVolume.MISSING, facts.known(dac, reported = false))
+    }
+
+    @Test
+    fun anUnusableControlStaysUnusableWhateverTheDacReportsUntilTheAppIsUpdated() {
+        facts.noteUnusable(dac)
+        assertEquals(HardwareVolume.UNUSABLE, facts.known(dac, reported = true))
+        facts.noteOpened(dac, control = true, kept = true, ignored = true)
+        assertEquals(HardwareVolume.UNUSABLE, facts.known(dac))
+        assertEquals(HardwareVolume.UNKNOWN, HardwareVolumeFacts(store, appVersion = 346).known(dac))
+    }
+
+    @Test
+    fun aControlSeenWithoutTurningTheDacDownIsTriedAgainAndNotTrusted() {
+        facts.noteMissing(dac)
+        facts.noteOpened(dac, control = true, kept = true, ignored = false)
+        assertEquals(HardwareVolume.UNKNOWN, facts.known(dac))
+    }
+
+    @Test
+    fun aDacWithoutAnyControlIsMissingOneEvenAfterItWasThoughtUnusable() {
+        facts.noteUnusable(dac)
+        facts.noteOpened(dac, control = false, kept = true, ignored = true)
+        assertEquals(HardwareVolume.MISSING, facts.known(dac))
+    }
+
+    // ---- Opening ---------------------------------------------------------------------------------
+
+    /** A DAC as usbdac sees it: turned down at every open that does not leave its volume alone. */
+    private inner class Dac(val listsControl: Boolean, val takesLevel: Boolean) {
+        var levelDb = OWN_LEVEL
+        var closed = 0
+        val opens = mutableListOf<Boolean>()
+
+        fun open(): Boolean = openNeverStuckQuiet(
+            ignoreVolume = facts.known(dac) == HardwareVolume.UNUSABLE,
+            open = { ignore ->
+                opens += ignore
+                val kept = ignore || facts.known(dac) == HardwareVolume.MISSING
+                if (!kept) levelDb = -40.0
+                val control = listsControl && (kept || takesLevel)
+                (control && !ignore).also { lastOpen = Triple(control, kept, ignore) }
+            },
+            lostControl = { control -> !control && !lastOpen.second },
+            onControlLost = { facts.noteUnusable(dac) },
+            close = {
+                closed++
+                levelDb = OWN_LEVEL
+            },
+        ).also { facts.noteOpened(dac, lastOpen.first, lastOpen.second, lastOpen.third) }
+
+        private var lastOpen = Triple(false, false, false)
+    }
+
+    @Test
+    fun aHealthyDacIsOpenedOnceAndTurnedDownFirst() {
+        val healthy = Dac(listsControl = true, takesLevel = true)
+        repeat(3) { assertTrue(healthy.open()) }
+        assertEquals(listOf(false, false, false), healthy.opens)
+        assertEquals(0, healthy.closed)
+        assertEquals(HardwareVolume.USABLE, facts.known(dac))
+    }
+
+    /** The Apple adapter of an old log, and a 20b1:301f that always reads 0 dB. */
+    @Test
+    fun aDacThatLosesItsControlIsOpenedAgainUntouchedAndNeverTurnedDownAfterThat() {
+        val stuck = Dac(listsControl = true, takesLevel = false)
+        assertFalse("its control is not used", stuck.open())
+        assertEquals(OWN_LEVEL, stuck.levelDb, 0.0)
+        assertEquals(1, stuck.closed)
+        assertEquals(HardwareVolume.UNUSABLE, facts.known(dac))
+
+        assertFalse(stuck.open())
+        assertEquals(OWN_LEVEL, stuck.levelDb, 0.0)
+        assertEquals(listOf(false, true, true), stuck.opens)
+        assertEquals(1, stuck.closed)
+    }
+
+    @Test
+    fun aDacWithNoControlAtAllPaysForOneMoreOpenOnlyOnce() {
+        val plain = Dac(listsControl = false, takesLevel = false)
+        repeat(3) { assertFalse(plain.open()) }
+        assertEquals(listOf(false, true, false, false), plain.opens)
+        assertEquals(1, plain.closed)
+        assertEquals(OWN_LEVEL, plain.levelDb, 0.0)
+        assertEquals(HardwareVolume.MISSING, facts.known(dac))
+    }
+
+    @Test
+    fun theLossIsRememberedEvenWhenTheSecondOpenHasToWait() {
+        var opens = 0
+        assertThrows(IllegalStateException::class.java) {
+            openNeverStuckQuiet(
+                ignoreVolume = false,
+                open = { check(opens++ == 0) { "closing" } },
+                lostControl = { true },
+                onControlLost = { facts.noteUnusable(dac) },
+                close = {},
+            )
+        }
+        assertEquals(2, opens)
+        assertEquals(HardwareVolume.UNUSABLE, facts.known(dac))
+    }
+
+    private companion object {
+        const val OWN_LEVEL = 0.0
+    }
+}

@@ -377,12 +377,19 @@ internal data class UsbdacSessionOptions(
     val strictClockVerification: Boolean = false,
     val bufferProfile: UsbBufferProfile = UsbBufferProfile.BALANCED,
     val requireHardwareVolume: Boolean = true,
+    /** The DAC lists no volume control: it is not turned down at the start. */
     val preserveFixedStartupVolume: Boolean = false,
+    /** The DAC's volume control is neither touched nor used, although it may list one. */
+    val leaveVolumeAlone: Boolean = false,
     val quirkOverrides: List<QuirkOverride> = emptyList(),
     val captureFeedbackTrace: Boolean = true,
     /** [compatibilityMode] is what repeated failures taught us, not what the listener chose. */
     val compatibilityLearned: Boolean = false,
 ) {
+    /** Whether the DAC starts at the level it has, which it may only where that level is allowed. */
+    val keepsStartupVolume: Boolean
+        get() = !requireHardwareVolume && (preserveFixedStartupVolume || leaveVolumeAlone)
+
     /**
      * Whether a stream opened with these options still honours [current]. Only the
      * listener's choices count: what is learned about the DAC meanwhile applies at the
@@ -835,7 +842,7 @@ internal object UsbdacSessionHost {
                 adaptiveQueue = false
             }
         }
-        val startupVolume = if (!options.requireHardwareVolume && options.preserveFixedStartupVolume) {
+        val startupVolume = if (options.keepsStartupVolume) {
             StartupVolume.Keep
         } else {
             StartupVolume.Attenuate(STARTUP_CAP_DB)
