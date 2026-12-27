@@ -67,14 +67,47 @@ class PremiumAudioPolicyTest {
     }
 
     @Test
-    fun innerTubeXAudioQualityHonorsRequireM4aEvenWhenPremiumProbing() {
+    fun innerTubeXAudioQualityAndClientOverrideSelectPremiumM4aOnPublicStorage() {
+        // Public Music (requireM4a = true) + Premium pins authenticated WEB_REMIX with MP4
+        // so FormatSelectors picks 256 kbps AAC (itag 141) instead of Opus (itag 774) or logged-out VISIONOS.
         assertEquals(
             InnerTubeXAudioQuality.MP4,
             InnerTubeXResolver.selectAudioQuality(maxKbps = Int.MAX_VALUE, requireM4a = true, premiumHighQuality = true),
         )
         assertEquals(
+            "WEB_REMIX",
+            InnerTubeXResolver.selectPremiumClientOverride(requireM4a = true, premiumHighQuality = true, uploaded = false),
+        )
+        assertEquals(
+            null,
+            InnerTubeXResolver.selectPremiumClientOverride(requireM4a = true, premiumHighQuality = true, uploaded = true),
+        )
+        assertEquals(
+            null,
+            InnerTubeXResolver.selectPremiumClientOverride(
+                requireM4a = true,
+                premiumHighQuality = true,
+                uploaded = false,
+                excludedClients = setOf("WEB_REMIX__nopo"),
+            ),
+        )
+        // Private storage + Premium uses AudioQuality.HIGH without pinning a client override.
+        assertEquals(
             InnerTubeXAudioQuality.HIGH,
             InnerTubeXResolver.selectAudioQuality(maxKbps = Int.MAX_VALUE, requireM4a = false, premiumHighQuality = true),
+        )
+        assertEquals(
+            null,
+            InnerTubeXResolver.selectPremiumClientOverride(requireM4a = false, premiumHighQuality = true, uploaded = false),
+        )
+        // Non-Premium Public Music uses MP4 without override; non-Premium Private uses AUTO.
+        assertEquals(
+            InnerTubeXAudioQuality.MP4,
+            InnerTubeXResolver.selectAudioQuality(maxKbps = Int.MAX_VALUE, requireM4a = true, premiumHighQuality = false),
+        )
+        assertEquals(
+            null,
+            InnerTubeXResolver.selectPremiumClientOverride(requireM4a = true, premiumHighQuality = false, uploaded = false),
         )
         assertEquals(
             InnerTubeXAudioQuality.AUTO,
