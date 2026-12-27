@@ -3,7 +3,7 @@ description: Run git diff in the active worktree and have the other model (Gemin
 ---
 # Neon Diff Review Workflow (Worktree-Safe)
 
-Run reviews **immediately after coding (before compiling or emulator testing)** so findings are fixed before paying Gradle build/install time. Small diff: review in one pass. Large diff/sync: split and review by area before first push, fix valid findings, then compile/test once. Primary reviewer always uses `--effort medium`.
+Run reviews **immediately after coding (before compiling or emulator testing)** so findings are fixed before paying Gradle build/install time. Small diff: review in one pass. Large diff/sync: split and review by area before first push, fix valid findings, then compile/test once. **All reviewers are strictly capped at `--effort medium` max (never `High` or `XHigh`).** Primary reviewer always uses `--effort medium`.
 
 1. **Inspect worktree & diff** (never assume `main`/`develop`):
    ```powershell
