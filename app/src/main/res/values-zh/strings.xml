@@ -2196,4 +2196,18 @@
     <string name="unblock">取消屏蔽</string>
     <string name="artist_blocked_toast">不再推荐 %1$s</string>
     <string name="artist_unblocked_toast">已恢复推荐 %1$s</string>
+    <string name="local_check_duplicates_title">扫描时检查重复歌曲</string>
+    <string name="local_check_duplicates_subtitle">扫描完成后提示查看并删除重复的音频文件</string>
+    <string name="local_find_duplicates_now">查找重复歌曲</string>
+    <string name="local_find_duplicates_now_subtitle">检查本地曲库中的重复音频副本</string>
+    <string name="local_no_duplicates_found">未发现重复歌曲</string>
+    <string name="local_duplicates_found_title">发现重复歌曲</string>
+    <string name="local_duplicates_found_subtitle_with_size">已选 %1$d 个文件（共 %2$d 首歌曲）· %3$s</string>
+    <string name="local_duplicates_found_subtitle">已选 %1$d 个文件（共 %2$d 首歌曲）</string>
+    <string name="local_duplicates_best_badge">最佳音质</string>
+    <string name="local_duplicates_all_selected_warning">已全选所有副本</string>
+    <string name="local_duplicates_ignore">忽略</string>
+    <string name="local_duplicates_later">稍后</string>
+    <string name="local_duplicates_delete_count">删除 (%1$d)</string>
+    <string name="local_duplicates_confirm_delete_count">确认删除 (%1$d)</string>
 </resources>

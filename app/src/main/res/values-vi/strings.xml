@@ -2136,4 +2136,18 @@
     <string name="unblock">Bỏ chặn</string>
     <string name="artist_blocked_toast">Sẽ không đề xuất %1$s</string>
     <string name="artist_unblocked_toast">Đã bật lại đề xuất cho %1$s</string>
+    <string name="local_check_duplicates_title">Kiểm tra bài hát trùng khi quét</string>
+    <string name="local_check_duplicates_subtitle">Nhắc xem lại và xóa các tệp âm thanh trùng lặp sau khi quét</string>
+    <string name="local_find_duplicates_now">Tìm bài hát trùng lặp</string>
+    <string name="local_find_duplicates_now_subtitle">Quét thư viện trên máy để tìm các bản sao trùng lặp</string>
+    <string name="local_no_duplicates_found">Không tìm thấy bài hát trùng lặp</string>
+    <string name="local_duplicates_found_title">Đã tìm thấy bài hát trùng lặp</string>
+    <string name="local_duplicates_found_subtitle_with_size">Đã chọn %1$d tệp trong %2$d bài hát · %3$s</string>
+    <string name="local_duplicates_found_subtitle">Đã chọn %1$d tệp trong %2$d bài hát</string>
+    <string name="local_duplicates_best_badge">Tốt nhất</string>
+    <string name="local_duplicates_all_selected_warning">Đã chọn mọi bản sao</string>
+    <string name="local_duplicates_ignore">Bỏ qua</string>
+    <string name="local_duplicates_later">Để sau</string>
+    <string name="local_duplicates_delete_count">Xóa (%1$d)</string>
+    <string name="local_duplicates_confirm_delete_count">Xác nhận xóa (%1$d)</string>
 </resources>
