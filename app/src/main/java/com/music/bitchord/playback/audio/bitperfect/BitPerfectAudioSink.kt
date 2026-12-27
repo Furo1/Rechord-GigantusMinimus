@@ -23,6 +23,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.audio.AudioSink
+import com.music.bitchord.data.DiagnosticLog
 import com.music.bitchord.playback.dsd.DsdFormat
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -96,6 +97,9 @@ internal class BitPerfectAudioSink(
     /** Stopped only to wait for data, so Direct USB keeps the phone awake; see [releaseKeptGuards]. */
     private var guardsKept = false
     private var guardsKeptSinceMs = 0L
+    /** When music that was playing ran out of data; null while it flows, and after a seek or a track change. */
+    private var ranDryAtMs: Long? = null
+    private var shortDataWaits = 0
     /** The closed output whose guards last until Direct USB is claimed again. */
     private var retryGuards: Long? = null
     /** Set while the DAC is released to another app: the listener's action count at that moment. */
@@ -383,6 +387,7 @@ internal class BitPerfectAudioSink(
                 if (dry) {
                     val since = starvedSinceMs ?: clock().also { starvedSinceMs = it }
                     if (clock() - since >= USB_STARVATION_PAUSE_MS) {
+                        ranDryAtMs = since
                         starvedSinceMs = null
                         started = false
                         pausedForStarvation = true
@@ -704,6 +709,8 @@ internal class BitPerfectAudioSink(
         }
         playing = true
         noteDataWait(resumed = true)
+        // Otherwise the sink is still filling up again, and [startIfReady] ends the gap.
+        if (guardsKept) noteShortDataWait()
         guardsKept = false
         pausedAtMs = null
         focusPollScheduled = false
@@ -726,6 +733,7 @@ internal class BitPerfectAudioSink(
         // Media3 stops the sink the same way for the listener and for an empty buffer.
         guardsKept = !outputs.pausedByListener() &&
             (transport?.driver == BitPerfectDriver.USB_DIRECT || retryGuards != null)
+        ranDryAtMs = if (guardsKept && confirmedWireFrames > 0L) ranDryAtMs ?: clock() else null
         pausedAtMs = if (guardsKept) null else clock()
         starvedSinceMs = null
         pausedForStarvation = false
@@ -764,6 +772,7 @@ internal class BitPerfectAudioSink(
         if (!outputs.pausedByListener() && clock() - guardsKeptSinceMs < GUARD_LIMIT_MS) return
         noteDataWait(resumed = false)
         guardsKept = false
+        ranDryAtMs = null
         pausedAtMs = clock()
         try {
             transport?.pause()
@@ -778,6 +787,17 @@ internal class BitPerfectAudioSink(
         if (!guardsKept || (resumed && outputs.pausedByListener())) return
         val waited = clock() - guardsKeptSinceMs
         if (waited >= DATA_WAIT_REPORT_MS) outputs.noteDataWait(waited, resumed)
+    }
+
+    /** Music is back after a gap too short for [noteDataWait], yet long enough to be heard. */
+    private fun noteShortDataWait() {
+        val since = ranDryAtMs ?: return
+        ranDryAtMs = null
+        if (outputs.pausedByListener()) return
+        val waited = clock() - since
+        if (waited < SHORT_DATA_WAIT_MS || waited >= DATA_WAIT_REPORT_MS) return
+        shortDataWaits++
+        if (DiagnosticLog.worthLogging(shortDataWaits)) outputs.noteShortDataWait(waited, shortDataWaits)
     }
 
     private fun wakeForIdleRelease() {
@@ -861,6 +881,7 @@ internal class BitPerfectAudioSink(
     fun flushForFormatChange() = flushStream(keepClaim = failure == null && !handingOff, allowInPlace = false)
 
     private fun flushStream(keepClaim: Boolean, allowInPlace: Boolean = false) {
+        ranDryAtMs = null
         val active = transport
         val input = current
         val existingStaging = staging
@@ -1155,6 +1176,7 @@ internal class BitPerfectAudioSink(
         playedAtMs = clock()
         active.play()
         started = true
+        noteShortDataWait()
     }
 
     private fun markInexact() {
@@ -1272,6 +1294,9 @@ internal class BitPerfectAudioSink(
 
         /** A wait for data at least this long is worth a line in the log. */
         internal const val DATA_WAIT_REPORT_MS = 10_000L
+
+        /** Playing music that stops for data this long is a gap the listener hears. */
+        internal const val SHORT_DATA_WAIT_MS = 300L
 
         /** A wait for data longer than this counts as a pause: the DAC and the phone are let go. */
         internal const val GUARD_LIMIT_MS = 5 * 60_000L

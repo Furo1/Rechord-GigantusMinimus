@@ -204,7 +204,8 @@ internal class UsbdacDirectTransport private constructor(
     private var lastFedAtMs = 0L
     private var maxFeedGapMs = 0L
     private var feedReported = false
-    private var lastReportedUnderruns = 0L
+    @Volatile private var lastReportedUnderruns = 0L
+    @Volatile private var lastStats: DacStreamStats? = null
     private var lastReportedLost = 0L
     private var lastReportedStalls = 0L
 
@@ -730,6 +731,14 @@ internal class UsbdacDirectTransport private constructor(
 
     private fun closeStreamOnly() {
         if (!streamClosed.compareAndSet(false, true)) return
+        lastStats?.let { stats ->
+            if (leftUnreported(stats.underruns, lastReportedUnderruns)) {
+                AppDiagnostics.recordUsb(
+                    "USB underruns at close: usb=$usbIds count=${stats.underruns} lost=${stats.lostFrames} " +
+                        "maxGapMs=${stats.maxWorkerGapUs / 1_000L} buffer=${options.bufferProfile} elapsedMs=$streamElapsedMs",
+                )
+            }
+        }
         runCatching { output.close() }
             .onFailure { Log.w(TAG, "USB stream close failed", it) }
     }
@@ -823,6 +832,7 @@ internal class UsbdacDirectTransport private constructor(
     }
 
     private fun recordDiagnosticsFromStats(stats: DacStreamStats) {
+        lastStats = stats
         if (playing) {
             UsbdacHintSession.pulse(
                 generation = generation,
@@ -900,6 +910,9 @@ internal class UsbdacDirectTransport private constructor(
         const val TRANSFER_FAILED = "transfer"
         const val VOLUME_UNAVAILABLE = "volume_unavailable"
         const val CLOCK_UNVERIFIED_MESSAGE = "clock_unverified"
+
+        /** The one or two underruns [shouldReportUsbUnderruns] passes over while the stream plays. */
+        internal fun leftUnreported(count: Long, reported: Long): Boolean = count > 0L && reported <= 0L
 
         internal fun shouldReportUsbUnderruns(count: Long, lastReported: Long): Boolean {
             if (count < 3L) return false

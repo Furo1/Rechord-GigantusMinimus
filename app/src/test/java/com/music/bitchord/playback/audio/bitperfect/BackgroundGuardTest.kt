@@ -23,6 +23,7 @@ class BackgroundGuardTest {
     private var timeouts = 0
     private val releasedGuards = mutableListOf<Long>()
     private val dataWaits = mutableListOf<Pair<Long, Boolean>>()
+    private val shortWaits = mutableListOf<Pair<Long, Int>>()
     private val fake = BitPerfectAudioSinkTest.FakeOutputs().apply { driver = BitPerfectDriver.USB_DIRECT }
     private val outputs = object : BitPerfectOutputs by fake {
         override fun pausedByListener() = paused
@@ -30,6 +31,7 @@ class BackgroundGuardTest {
         override fun failoverLimitMs() = LIMIT_MS
         override fun reopenPending() = fake.pendingNormal
         override fun noteDataWait(waitedMs: Long, resumed: Boolean) { dataWaits += waitedMs to resumed }
+        override fun noteShortDataWait(waitedMs: Long, count: Int) { shortWaits += waitedMs to count }
         override fun onPlayedSteadily(transport: BitPerfectTransport) { steady++ }
         override fun releaseGuards(generation: Long) { releasedGuards += generation }
         override fun onFailoverTimeout(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any) { timeouts++ }
@@ -83,6 +85,70 @@ class BackgroundGuardTest {
         now += 150_000
         sink.play()
         assertEquals(listOf(150_000L to true), dataWaits)
+    }
+
+    /** Plays part of the audio, so a stop is a gap in music that was heard. */
+    private fun startHeard() = start().also {
+        it.played = 400
+        sink.tick()
+    }
+
+    @Test fun aGapInPlayingMusicIsReported() {
+        startHeard()
+        sink.pause()
+        now += BitPerfectAudioSink.SHORT_DATA_WAIT_MS - 1
+        sink.play()
+        assertTrue(shortWaits.isEmpty())
+
+        sink.pause()
+        now += BitPerfectAudioSink.SHORT_DATA_WAIT_MS
+        sink.play()
+        assertEquals(listOf(300L to 1), shortWaits)
+        assertTrue(dataWaits.isEmpty())
+    }
+
+    @Test fun aLongWaitIsNotReportedAsAShortOneToo() {
+        startHeard()
+        sink.pause()
+        now += BitPerfectAudioSink.DATA_WAIT_REPORT_MS
+        sink.play()
+        assertTrue(shortWaits.isEmpty())
+        assertEquals(1, dataWaits.size)
+    }
+
+    @Test fun aSeekAPauseAndTheStartOfATrackAreNoGaps() {
+        startHeard()
+        sink.pause()
+        sink.flush()
+        now += 1_000
+        sink.play()
+
+        paused = true
+        sink.pause()
+        now += 1_000
+        paused = false
+        sink.play()
+        assertTrue(shortWaits.isEmpty())
+    }
+
+    @Test fun theListenersPauseKnownOnlyLaterIsNoGap() {
+        startHeard()
+        sink.pause()
+        now += 250
+        paused = true
+        sink.tick()
+        now += 5_000
+        paused = false
+        sink.play()
+        assertTrue(shortWaits.isEmpty())
+    }
+
+    @Test fun waitingBeforeAnythingWasHeardIsNoGap() {
+        start()
+        sink.pause()
+        now += 1_000
+        sink.play()
+        assertTrue(shortWaits.isEmpty())
     }
 
     @Test fun theListenersPauseLetsThePhoneSleep() {

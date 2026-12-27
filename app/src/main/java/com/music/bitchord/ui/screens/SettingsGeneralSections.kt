@@ -1348,6 +1348,7 @@ internal fun SettingsDiagnosticsSection(
     val diagnosticsScope = rememberCoroutineScope()
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) diagnosticsScope.launch {
+            com.music.bitchord.playback.diagnostics.PlaybackTimeline.shared.noteStatus()
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use {

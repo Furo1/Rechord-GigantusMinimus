@@ -69,7 +69,7 @@ class AppDiagnosticsTest {
         assertTrue(file.readText().contains("before restart"))
         AppDiagnostics.resetUsbForTest()
         AppDiagnostics.configureUsbStore(file)
-        assertTrue(AppDiagnostics.usbSection().contains("USB events from the previous run"))
+        assertTrue(AppDiagnostics.usbSection().contains("USB events from the previous runs"))
         repeat(40) { AppDiagnostics.recordUsb("x".repeat(900) + it) }
         assertTrue(file.readText().length <= 16 * 1024)
         file.delete()
@@ -131,9 +131,9 @@ class AppDiagnosticsTest {
             val full = AppDiagnostics.usbSection()
             val crashOnly = AppDiagnostics.usbSection(includePrevious = false)
 
-            assertTrue(full.contains("USB events from the previous run"))
+            assertTrue(full.contains("USB events from the previous runs"))
             assertTrue(full.contains("old issue"))
-            assertFalse(crashOnly.contains("USB events from the previous run"))
+            assertFalse(crashOnly.contains("USB events from the previous runs"))
             assertFalse(crashOnly.contains("old issue"))
             assertTrue(crashOnly.contains("Recent USB events"))
             assertTrue(crashOnly.contains("new issue"))
@@ -162,7 +162,7 @@ class AppDiagnosticsTest {
             AppDiagnostics.resetUsbForTest()
             AppDiagnostics.configureUsbStore(file, currentHeaderLine = AppDiagnostics.currentBuildHeaderLine())
             val reloaded = AppDiagnostics.usbSection()
-            assertTrue(reloaded.contains("USB events from the previous run"))
+            assertTrue(reloaded.contains("USB events from the previous runs"))
             assertTrue(reloaded.contains("y".repeat(20)))
             assertFalse(reloaded.contains(AppDiagnostics.currentBuildHeaderLine()))
         } finally {

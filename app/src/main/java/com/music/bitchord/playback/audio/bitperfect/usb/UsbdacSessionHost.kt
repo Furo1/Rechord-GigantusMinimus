@@ -397,12 +397,19 @@ internal data class UsbdacSessionOptions(
      * listener's choices count: what is learned about the DAC meanwhile applies at the
      * next open, and never interrupts a stream that plays.
      */
-    fun honours(current: UsbdacSessionOptions): Boolean =
-        dsdMode == current.dsdMode &&
-            strictClockVerification == current.strictClockVerification &&
-            bufferProfile == current.bufferProfile &&
-            softwareVolumeChosen == current.softwareVolumeChosen &&
-            (compatibilityMode == current.compatibilityMode || current.compatibilityLearned)
+    fun honours(current: UsbdacSessionOptions): Boolean = changes(current).isEmpty()
+
+    /** The listener's choices that differ in [current], as `name OLD->NEW`; see [honours]. */
+    fun changes(current: UsbdacSessionOptions): List<String> = buildList {
+        fun compare(name: String, old: Any, new: Any) {
+            if (old != new) add("$name $old->$new")
+        }
+        compare("dsd", dsdMode, current.dsdMode)
+        compare("strictClock", strictClockVerification, current.strictClockVerification)
+        compare("buffer", bufferProfile, current.bufferProfile)
+        compare("softwareVolume", softwareVolumeChosen, current.softwareVolumeChosen)
+        if (!current.compatibilityLearned) compare("compatibility", compatibilityMode, current.compatibilityMode)
+    }
 }
 
 /**

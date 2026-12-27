@@ -192,6 +192,9 @@ internal interface BitPerfectOutputs {
     /** Playback stood still for [waitedMs] with no audio data; [resumed] when the data came. */
     fun noteDataWait(waitedMs: Long, resumed: Boolean) = Unit
 
+    /** Playing music stood still for [waitedMs] with no audio data, for the [count]th time. */
+    fun noteShortDataWait(waitedMs: Long, count: Int) = Unit
+
     /** Counts the listener's play and pause presses; see [FocusHandoff]. */
     fun listenerActions(): Int = 0
 }
@@ -1088,12 +1091,22 @@ internal object BitPerfectOutput {
             }
 
             override fun noteDataWait(waitedMs: Long, resumed: Boolean) {
-                val screenOn = app.getSystemService(android.os.PowerManager::class.java)?.isInteractive
                 com.music.bitchord.data.AppDiagnostics.recordUsb(
                     "no audio data for ${waitedMs / 1_000} s, ${if (resumed) "then playing again" else "then treated as a pause"}: " +
-                        "screen ${if (screenOn == false) "off" else "on"}, " +
-                        "network ${if (com.music.bitchord.playback.AudioCache.isOffline()) "none" else "available"}",
+                        waitSurroundings(),
                 )
+            }
+
+            override fun noteShortDataWait(waitedMs: Long, count: Int) {
+                com.music.bitchord.data.AppDiagnostics.recordUsb(
+                    "audio data ran out for $waitedMs ms (count $count): ${waitSurroundings()}",
+                )
+            }
+
+            private fun waitSurroundings(): String {
+                val screenOn = app.getSystemService(android.os.PowerManager::class.java)?.isInteractive
+                return "screen ${if (screenOn == false) "off" else "on"}, " +
+                    "network ${if (com.music.bitchord.playback.AudioCache.isOffline()) "none" else "available"}"
             }
 
             override fun listenerActions() = focus.listenerActions
@@ -1369,7 +1382,9 @@ internal object BitPerfectOutput {
         dacReturnFor = owner ?: openingRequester ?: parkedStream?.requester
         dacReturn.begin(deviceId, held.usbIds)
         dacReturnLookedAtMs = 0L
-        com.music.bitchord.data.AppDiagnostics.recordUsb("USB DAC ${held.usbIds} gone while playing: waiting for it to return")
+        com.music.bitchord.data.AppDiagnostics.recordUsb(
+            "USB DAC ${held.usbIds} gone while playing: waiting for it to return, ${departureSurroundings()}",
+        )
         // The stream looks by itself while it plays; these make sure the wait ends without it too.
         for (delay in listOf(DacReturnWindow.WINDOW_MS, DacReturnWindow.WINDOW_MS + DacReturnWindow.SETTLE_MS, DacReturnWindow.LIMIT_MS)) {
             dacReturnTimer.schedule(
@@ -1378,6 +1393,13 @@ internal object BitPerfectOutput {
         }
         return true
     }
+
+    /** A DAC Android still lists lost its stream, not its cable; a flat or charging phone hints at power. */
+    private fun departureSurroundings(): String = runCatching {
+        val context = appContextForApprovals ?: return@runCatching "surroundings unknown"
+        val listed = UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) != null
+        "still listed=${if (listed) "yes" else "no"}, ${com.music.bitchord.playback.diagnostics.PhoneFacts.powerState(context)}"
+    }.getOrDefault("surroundings unknown")
 
     private fun pollDacReturnLocked(now: Boolean = false) {
         if (!dacReturn.open) return
@@ -1664,7 +1686,8 @@ internal object BitPerfectOutput {
                 "software volume ${policy.softwareVolume}->${AppSettings.usbSoftwareVolume.value}"
             policy.convert != AppSettings.convertForLimitedDac.value ->
                 "convert ${policy.convert}->${AppSettings.convertForLimitedDac.value}"
-            !policy.options.honours(currentOptions) -> "usb dac options changed"
+            !policy.options.honours(currentOptions) ->
+                "usb dac options changed (${policy.options.changes(currentOptions).joinToString(", ")})"
             else -> null
         }
     }
@@ -4153,6 +4176,7 @@ internal object BitPerfectOutput {
 
     /** Forgets every DAC. A connected one goes to the starting level at once. */
     fun resetSavedDacSettings(context: Context) {
+        com.music.bitchord.data.AppDiagnostics.recordUsb("saved DAC settings reset by the listener")
         var clearedParked: Parked? = null
         synchronized(this) {
             clearedParked = detachParkedLocked()

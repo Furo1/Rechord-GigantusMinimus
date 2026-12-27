@@ -35,8 +35,8 @@ class PlaybackMemoryReportTest {
     fun anExitSaysHowBigTheAppWasWhenAndroidKnows() {
         assertEquals(
             "Low memory kill (time: 5, pss: 600 MB, rss: 700 MB, importance: 125)",
-            AppDiagnostics.exitLine("Low memory kill", 5, 614_400, 716_800, 125),
+            AppDiagnostics.exitLine("Low memory kill", "5", 614_400, 716_800, 125),
         )
-        assertEquals("App crash (time: 5, importance: 100)", AppDiagnostics.exitLine("App crash", 5, 0, 0, 100))
+        assertEquals("App crash (time: 5, importance: 100)", AppDiagnostics.exitLine("App crash", "5", 0, 0, 100))
     }
 }

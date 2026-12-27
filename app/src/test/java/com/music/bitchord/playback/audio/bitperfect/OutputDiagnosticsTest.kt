@@ -561,4 +561,15 @@ class OutputDiagnosticsTest {
         assertEquals(176_400 to 24, BitPerfectOutput.openFailureDimensions(direct24, source))
         assertEquals(176_400 to 24, BitPerfectOutput.openFailureDimensions(usbDirect, source))
     }
+
+    @Test
+    fun aHealthyTraceIsKeptShorterThanTheOneOfAFailure() {
+        com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
+        val trace = "x".repeat(100 * 1024)
+        com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace(trace)
+        assertEquals(48 * 1024, com.music.bitchord.data.AppDiagnostics.currentUsbFeedbackTrace()?.length)
+        com.music.bitchord.data.AppDiagnostics.retainUsbFeedbackTrace(trace, isFailure = true)
+        assertTrue(com.music.bitchord.data.AppDiagnostics.usbSection().contains(trace))
+        com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
+    }
 }

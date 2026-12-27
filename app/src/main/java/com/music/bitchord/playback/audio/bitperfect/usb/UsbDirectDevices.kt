@@ -27,6 +27,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import com.music.bitchord.data.AppDiagnostics
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.playback.AudioRouting
@@ -107,12 +108,33 @@ internal object UsbDirectDevices {
         return if (!activity.isFinishing && !activity.isDestroyed) activity else null
     }
 
+    private var leftAtMs: Long? = null
+
+    /** Ids and times only: the name and serial of a DAC stay out of the log. */
+    private fun noteConnection(context: Context, device: UsbDevice, attached: Boolean) {
+        runCatching {
+            if (!isAudioPlaybackDevice(device)) return
+            val now = SystemClock.elapsedRealtime()
+            val ids = "%04x:%04x".format(java.util.Locale.ROOT, device.vendorId, device.productId)
+            if (attached) {
+                val away = leftAtMs?.let { ", ${(now - it) / 100 / 10.0} s after one left" }.orEmpty()
+                val allowed = manager(context)?.hasPermission(device) == true
+                AppDiagnostics.recordPlayback("USB DAC attached: $ids, permission=${if (allowed) "yes" else "no"}$away")
+            } else {
+                leftAtMs = now
+                AppDiagnostics.recordPlayback("USB DAC detached: $ids", urgent = true)
+            }
+        }
+    }
+
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             @Suppress("DEPRECATION")
             val device = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE) ?: return
             when (intent.action) {
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
+                    // First: what it was can no longer be read once the saved answer is dropped.
+                    noteConnection(context, device, attached = false)
                     synchronized(this@UsbDirectDevices) {
                         descriptors.remove(device.deviceId)
                         describePlaybackCache.remove(device.deviceId)
@@ -136,6 +158,7 @@ internal object UsbDirectDevices {
                             requestedFromForeground = false
                         }
                     }
+                    noteConnection(context, device, attached = true)
                     // Always notify observers so BitPerfectOutput and OutputTriggers see the new DAC.
                     // When Direct USB is active without permission yet, schedule a debounced prompt
                     // fallback in case Android 14-17 does not launch UsbAttachActivity on a hot-swap.
@@ -158,6 +181,7 @@ internal object UsbDirectDevices {
                         if (granted) declined.remove(device.deviceId) else declined.add(device.deviceId)
                     }
                     Log.i(TAG, "USB permission for ${device.productName}: $granted")
+                    AppDiagnostics.recordPlayback("USB permission for the DAC: ${if (granted) "granted" else "refused"}")
                     if (granted) onChanged?.invoke()
                 }
             }

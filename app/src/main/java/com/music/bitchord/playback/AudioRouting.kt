@@ -572,7 +572,7 @@ object AudioRouting {
             "remoteSpeaker=${if (remoteSpeakerActive) "yes" else "no"}"
     }
 
-    private fun sinkTypeToken(type: Int): String = when (type) {
+    internal fun sinkTypeToken(type: Int): String = when (type) {
         AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "speaker"
         AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "earpiece"
         AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "wired_hp"

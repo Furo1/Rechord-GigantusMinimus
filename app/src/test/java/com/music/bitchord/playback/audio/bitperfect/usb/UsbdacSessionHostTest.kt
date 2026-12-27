@@ -386,6 +386,9 @@ class UsbdacSessionHostTest {
 
     @Test
     fun underrunDiagnosticsUsesSteppedBackoffToPreventLogFlooding() {
+        assertTrue(UsbdacDirectTransport.leftUnreported(2, 0))
+        assertFalse(UsbdacDirectTransport.leftUnreported(0, 0))
+        assertFalse(UsbdacDirectTransport.leftUnreported(5, 3))
         assertFalse(UsbdacDirectTransport.shouldReportUsbUnderruns(0, 0))
         assertFalse(UsbdacDirectTransport.shouldReportUsbUnderruns(2, 0))
         assertTrue(UsbdacDirectTransport.shouldReportUsbUnderruns(3, 0))
@@ -699,6 +702,10 @@ class UsbdacSessionHostTest {
         assertFalse(open.honours(learned.copy(compatibilityLearned = false)))
         assertFalse(open.honours(open.copy(strictClockVerification = true)))
         assertFalse(open.honours(open.copy(bufferProfile = UsbBufferProfile.LOW_CPU)))
+        assertEquals(
+            listOf("strictClock false->true", "buffer BALANCED->LOW_CPU"),
+            open.changes(open.copy(bufferProfile = UsbBufferProfile.LOW_CPU, strictClockVerification = true)),
+        )
     }
 
     @Test
