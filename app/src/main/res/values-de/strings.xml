@@ -2219,4 +2219,18 @@
     <string name="batch_tags_saved_files">Tags für %1$d Titel aktualisiert</string>
     <string name="batch_tags_saved_app_only">App-interne Tags für %1$d Titel gespeichert</string>
     <string name="batch_tags_saved_mixed">%1$d Dateien aktualisiert (%2$d nur in der App gespeichert)</string>
+    <string name="local_check_duplicates_title">Beim Scannen auf Duplikate prüfen</string>
+    <string name="local_check_duplicates_subtitle">Nach dem Scannen doppelte Audiodateien überprüfen und löschen</string>
+    <string name="local_find_duplicates_now">Doppelte Titel suchen</string>
+    <string name="local_find_duplicates_now_subtitle">Lokale Mediathek auf doppelte Kopien prüfen</string>
+    <string name="local_no_duplicates_found">Keine doppelten Titel gefunden</string>
+    <string name="local_duplicates_found_title">Doppelte Titel gefunden</string>
+    <string name="local_duplicates_found_subtitle_with_size">%1$d Dateien ausgewählt in %2$d Titeln · %3$s</string>
+    <string name="local_duplicates_found_subtitle">%1$d Dateien ausgewählt in %2$d Titeln</string>
+    <string name="local_duplicates_best_badge">Beste</string>
+    <string name="local_duplicates_all_selected_warning">Alle Kopien ausgewählt</string>
+    <string name="local_duplicates_ignore">Ignorieren</string>
+    <string name="local_duplicates_later">Später</string>
+    <string name="local_duplicates_delete_count">Löschen (%1$d)</string>
+    <string name="local_duplicates_confirm_delete_count">Löschen bestätigen (%1$d)</string>
 </resources>
