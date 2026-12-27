@@ -135,13 +135,22 @@ internal fun SessionQueue.queueEntryIdentities(args: Bundle): List<QueueEntryIde
     }
 }
 
-internal fun SessionQueue.resolveQueueEntryIndices(
-    before: QueueUndoFingerprint,
+internal data class QueueRemovalCandidate(
+    val mediaId: String,
+    val queueEntryId: String?,
+    val queueTier: QueueTier,
+    val canonicalIndex: Int?,
+    val contextCycleId: Long?,
+)
+
+internal fun resolveQueueEntryIndices(
+    items: List<QueueRemovalCandidate>,
+    currentIndex: Int,
     identities: List<QueueEntryIdentity>,
     window: QueueWindow?,
 ): List<Int> {
     val candidates = HashMap<Pair<String, String?>, MutableList<Int>>()
-    before.items.forEachIndexed { index, item ->
+    items.forEachIndexed { index, item ->
         candidates.getOrPut(item.mediaId to item.queueEntryId) { mutableListOf() } += index
     }
     val requested = HashSet<QueueEntryIdentity>()
@@ -151,11 +160,11 @@ internal fun SessionQueue.resolveQueueEntryIndices(
         // Keyed by both ids, so the row found is that entry's occurrence.
         val index = candidates[identity.mediaId to identity.queueEntryId]
             ?.getOrNull(identity.occurrence) ?: return@forEach
-        val item = before.items[index]
-        if (index > before.currentIndex && item.queueTier == QueueTier.CONTEXT) {
+        val item = items[index]
+        if (window != null && index > currentIndex && item.queueTier == QueueTier.CONTEXT) {
             val canonicalIndex = item.canonicalIndex
             val cycleId = item.contextCycleId
-            if (window == null || canonicalIndex == null || cycleId == null ||
+            if (canonicalIndex == null || cycleId == null ||
                 !window.exclude(QueueWindowEntry(canonicalIndex, cycleId))
             ) return@forEach
         }
@@ -163,6 +172,25 @@ internal fun SessionQueue.resolveQueueEntryIndices(
     }
     return indices.sorted()
 }
+
+internal fun SessionQueue.resolveQueueEntryIndices(
+    before: QueueUndoFingerprint,
+    identities: List<QueueEntryIdentity>,
+    window: QueueWindow?,
+): List<Int> = resolveQueueEntryIndices(
+    items = before.items.map { item ->
+        QueueRemovalCandidate(
+            mediaId = item.mediaId,
+            queueEntryId = item.queueEntryId,
+            queueTier = item.queueTier,
+            canonicalIndex = item.canonicalIndex,
+            contextCycleId = item.contextCycleId,
+        )
+    },
+    currentIndex = before.currentIndex,
+    identities = identities,
+    window = window,
+)
 
 internal fun SessionQueue.sameQueueUndoRoute(
     before: QueueUndoFingerprint,
@@ -242,7 +270,7 @@ internal suspend fun SessionQueue.removeQueueEntriesWithUndo(args: Bundle): Bool
     val oldPosition = (if (speakers.active) speakers.positionMs else raw.currentPosition).coerceAtLeast(0L)
     val removedCurrent = before.currentIndex in indices
     invalidateQueueUndo()
-    boundedContextWindow = contextWindow
+    if (before.window != null) boundedContextWindow = contextWindow
     val mutationSettled = CompletableDeferred<Unit>()
     queueUndoMutationSettled = mutationSettled
     try {
@@ -255,13 +283,13 @@ internal suspend fun SessionQueue.removeQueueEntriesWithUndo(args: Bundle): Bool
         }
     } catch (error: Exception) {
         queueUndoMutationSettled = null
-        boundedContextWindow = before.window?.let { QueueWindow.restore(it) }
+        if (before.window != null) boundedContextWindow = QueueWindow.restore(before.window)
         throw error
     }
     val removedCount = before.items.size - raw.mediaItemCount
     if (removedCount <= 0) {
         queueUndoMutationSettled = null
-        boundedContextWindow = before.window?.let { QueueWindow.restore(it) }
+        if (before.window != null) boundedContextWindow = QueueWindow.restore(before.window)
         return false
     }
     val noUndo = args.getBoolean(com.music.bitchord.playback.EXTRA_QUEUE_NO_UNDO, false)
