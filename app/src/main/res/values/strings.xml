@@ -2105,4 +2105,13 @@
     <string name="sort_release_date_newest">Release date (newest)</string>
     <string name="sort_release_date_oldest">Release date (oldest)</string>
     <string name="move_to_top">Move to top</string>
+    <string name="playlist_quick_action">Playlist</string>
+    <string name="dont_recommend_artist">Don\'t recommend artist</string>
+    <string name="recommend_artist_again">Recommend artist again</string>
+    <string name="blocked_artists">Blocked artists</string>
+    <string name="blocked_artists_subtitle">Excluded from Autoplay, Radio, and Home picks</string>
+    <string name="blocked_artists_empty">No blocked artists yet.</string>
+    <string name="unblock">Unblock</string>
+    <string name="artist_blocked_toast">Won\'t recommend %1$s</string>
+    <string name="artist_unblocked_toast">Recommendations resumed for %1$s</string>
 </resources>

@@ -2187,4 +2187,13 @@
     <string name="batch_tags_saved_app_only">Tag khusus aplikasi disimpan untuk %1$d lagu</string>
     <string name="batch_tags_saved_mixed">%1$d file diperbarui (%2$d disimpan khusus aplikasi)</string>
     <string name="move_to_top">Move to top</string>
+    <string name="playlist_quick_action">Playlist</string>
+    <string name="dont_recommend_artist">Jangan rekomendasikan artis</string>
+    <string name="recommend_artist_again">Rekomendasikan artis lagi</string>
+    <string name="blocked_artists">Artis diblokir</string>
+    <string name="blocked_artists_subtitle">Dikecualikan dari Autoplay, Radio, dan rekomendasi Beranda</string>
+    <string name="blocked_artists_empty">Belum ada artis yang diblokir.</string>
+    <string name="unblock">Buka blokir</string>
+    <string name="artist_blocked_toast">Tidak akan merekomendasikan %1$s</string>
+    <string name="artist_unblocked_toast">Rekomendasi dilanjutkan untuk %1$s</string>
 </resources>

@@ -2220,4 +2220,13 @@
     <string name="batch_tags_saved_app_only">App-interne Tags für %1$d Titel gespeichert</string>
     <string name="batch_tags_saved_mixed">%1$d Dateien aktualisiert (%2$d nur in der App gespeichert)</string>
     <string name="move_to_top">Ganz nach oben verschieben</string>
+    <string name="playlist_quick_action">Playlist</string>
+    <string name="dont_recommend_artist">Künstler nicht empfehlen</string>
+    <string name="recommend_artist_again">Künstler wieder empfehlen</string>
+    <string name="blocked_artists">Blockierte Künstler</string>
+    <string name="blocked_artists_subtitle">Aus Autoplay, Radio und Startseiten-Tipps ausgeschlossen</string>
+    <string name="blocked_artists_empty">Noch keine blockierten Künstler.</string>
+    <string name="unblock">Freigeben</string>
+    <string name="artist_blocked_toast">%1$s wird nicht mehr empfohlen</string>
+    <string name="artist_unblocked_toast">Empfehlungen für %1$s wieder aktiv</string>
 </resources>

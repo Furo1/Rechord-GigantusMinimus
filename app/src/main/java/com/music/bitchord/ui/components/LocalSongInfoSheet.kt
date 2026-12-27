@@ -65,6 +65,7 @@ import com.music.bitchord.data.LocalGenreSplitter
 import com.music.bitchord.data.LocalLibraryIndex
 import com.music.bitchord.data.LocalSongSharer
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.ui.icons.SfIcons
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -100,6 +101,7 @@ internal data class LocalSongDetails(
 @Composable
 internal fun LocalSongInfoDialog(
     song: Song,
+    onCopyLog: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -286,6 +288,21 @@ internal fun LocalSongInfoDialog(
                                 Icon(
                                     Icons.Rounded.ContentCopy,
                                     contentDescription = stringResource(R.string.local_info_copy_path),
+                                    tint = scheme.onSurface,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        if (onCopyLog != null) {
+                            IconButton(
+                                onClick = {
+                                    onCopyLog()
+                                    onDismiss()
+                                },
+                            ) {
+                                Icon(
+                                    SfIcons.Bug,
+                                    contentDescription = stringResource(R.string.copy_log),
                                     tint = scheme.onSurface,
                                     modifier = Modifier.size(20.dp),
                                 )

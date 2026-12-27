@@ -224,14 +224,14 @@ fun SongActionsMenu(
     onSelectSongs: (() -> Unit)? = null,
     /** Removes this single row from the active queue (with Undo). */
     onRemoveFromQueue: (() -> Unit)? = null,
-    /** False when opened from Now Playing's ••• button (every skin already has a Like button). */
-    showLikeAction: Boolean = true,
+    /** True when opened from Now Playing's ••• button (trims redundant rows to keep the menu compact). */
+    fromNowPlaying: Boolean = false,
     localOnly: Boolean = false,
 ) {
     var showingSongInfo by remember(song.videoId) { mutableStateOf(false) }
     var pickingSleepTimer by remember { mutableStateOf(false) }
     // A menu has no pages to swap, so Song Info opens as a dialog.
-    if (showingSongInfo) SongInfoDialog(song) { showingSongInfo = false }
+    if (showingSongInfo) SongInfoDialog(song = song, onCopyLog = onCopyLog) { showingSongInfo = false }
     // Neutral rather than the sleeve's colours: the panel floats over the page
     // or the player, and an accent pitched against the artwork's tint is not
     // guaranteed to read against the panel.
@@ -321,11 +321,22 @@ fun SongActionsMenu(
 
         // Leads with the actions it is opened for most, as tiles: the rating
         // — kept up after a tap, so the new state shows in place — and Share.
-        val showLikeQuickAction = canRate && showLikeAction
+        // In Now Playing, every skin already has a Heart button right next to
+        // •••, so swap the first tile to Add to playlist to keep the 3-tile
+        // bar balanced while removing the separate Add to playlist row below.
+        val showPlaylistQuickAction = canRate && fromNowPlaying
+        val showLikeQuickAction = canRate && !fromNowPlaying
         val showDislikeQuickAction = mutationTarget == TrackMutationTarget.YOUTUBE
-        if (showLikeQuickAction || showDislikeQuickAction || shareAction != null) {
+        if (showPlaylistQuickAction || showLikeQuickAction || showDislikeQuickAction || shareAction != null) {
             if (startsGroup()) IosMenuSeparator()
             IosMenuQuickActions {
+                if (showPlaylistQuickAction) {
+                    IosMenuQuickAction(
+                        icon = SfIcons.AddToPlaylist,
+                        label = stringResource(R.string.playlist_quick_action),
+                        onClick = onAddToPlaylist,
+                    )
+                }
                 if (showLikeQuickAction) {
                     IosMenuQuickAction(
                         icon = if (liked) SfIcons.HeartFill else SfIcons.Heart,
@@ -403,9 +414,10 @@ fun SongActionsMenu(
         // playlist's answer there, not YouTube's, and neither needs an account.
         // Remove stands without an account too: a playlist imported onto
         // this device is the user's to edit while signed out.
-        if (canRate || onRemoveFromPlaylist != null) {
+        val showAddToPlaylistRow = canRate && !fromNowPlaying
+        if (showAddToPlaylistRow || onRemoveFromPlaylist != null) {
             if (startsGroup()) IosMenuSeparator()
-            if (canRate) {
+            if (showAddToPlaylistRow) {
                 ActionRow(
                     icon = SfIcons.AddToPlaylist,
                     label = stringResource(R.string.add_to_playlist),
@@ -433,7 +445,7 @@ fun SongActionsMenu(
             accent = palette.accent,
             onClick = onStartRadio,
         )
-        if (!fromQueue) {
+        if (!fromQueue && !fromNowPlaying) {
             ActionRow(
                 icon = SfIcons.PlayNext,
                 label = stringResource(R.string.play_next),
@@ -563,7 +575,7 @@ fun SongActionsMenu(
 
         // The player's own: about the track playing right now rather than
         // about the song as a thing in a library.
-        if (showSleepTimer || onLyricsOffset != null || onAutomixOverview != null || onOpenSettings != null || onCopyLog != null) {
+        if (showSleepTimer || onLyricsOffset != null || onAutomixOverview != null || onOpenSettings != null) {
             if (startsGroup()) IosMenuSeparator()
             if (showSleepTimer) {
                 val stopAfterTrack by SleepTimer.stopAfterTrack.collectAsStateWithLifecycle()
@@ -603,10 +615,6 @@ fun SongActionsMenu(
                     accent = palette.accent,
                     onClick = it,
                 )
-            }
-            // Last: the one row here nobody reaches for by accident.
-            onCopyLog?.let {
-                ActionRow(SfIcons.Bug, stringResource(R.string.copy_log), accent = palette.accent, onClick = it)
             }
         }
     }

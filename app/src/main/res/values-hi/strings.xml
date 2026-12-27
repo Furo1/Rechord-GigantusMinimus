@@ -2220,4 +2220,13 @@
     <string name="batch_tags_saved_app_only">%1$d ट्रैक के टैग केवल ऐप में सहेजे गए</string>
     <string name="batch_tags_saved_mixed">%1$d फ़ाइलें अपडेट हुईं (%2$d केवल ऐप में सहेजी गईं)</string>
     <string name="move_to_top">शीर्ष पर ले जाएं</string>
+    <string name="playlist_quick_action">प्लेलिस्ट</string>
+    <string name="dont_recommend_artist">कलाकार की सिफ़ारिश न करें</string>
+    <string name="recommend_artist_again">कलाकार की फिर सिफ़ारिश करें</string>
+    <string name="blocked_artists">ब्लॉक किए गए कलाकार</string>
+    <string name="blocked_artists_subtitle">ऑटोप्ले, रेडियो और होम सुझावों से बाहर</string>
+    <string name="blocked_artists_empty">अभी कोई ब्लॉक कलाकार नहीं है।</string>
+    <string name="unblock">अनब्लॉक करें</string>
+    <string name="artist_blocked_toast">%1$s की सिफ़ारिश नहीं की जाएगी</string>
+    <string name="artist_unblocked_toast">%1$s के लिए सिफ़ारिशें फिर शुरू</string>
 </resources>

@@ -259,7 +259,7 @@ internal fun AppSongMenuBody(
                 }
             }
         } else null,
-        showLikeAction = !(fromPlayer && !fromQueue),
+        fromNowPlaying = fromPlayer && !fromQueue,
         isStopAfterTarget = isStopAfterTarget,
         onToggleStopAfterTrack = if (canSetStopAfter) {
             {
@@ -982,6 +982,7 @@ private fun AppBrowseMenuBody(
     val pinnedPlaylists by AppSettings.pinnedPlaylists.collectAsStateWithLifecycle()
     val favoriteLocalArtists by AppSettings.favoriteLocalArtists.collectAsStateWithLifecycle()
     val favoriteLocalArtistId = target.browseId?.takeIf { LocalGroups.isArtist(it) }
+    val blockedArtists by SessionTasteFeedback.blockedArtistsFlow.collectAsStateWithLifecycle()
 
     LaunchedEffect(target.browseId) {
         viewModel.resolvePlaylistOwnership(target.browseId)
@@ -1011,7 +1012,10 @@ private fun AppBrowseMenuBody(
     val remote = normalizedBrowseId?.startsWith("local:") == false &&
         normalizedBrowseId?.startsWith(Downloads.PLAYLIST_PREFIX) == false
     val downloadable = remote || target.browseId?.startsWith("local:playlist:sp_local_") == true
-    val hasPlayableSongs = target.fromCard || target.songs.isNotEmpty()
+    val isOnlineArtistOverflow = remote && target.type == BrowseType.ARTIST && !target.fromCard
+    val hasPlayableSongs = !isOnlineArtistOverflow && (target.fromCard || target.songs.isNotEmpty())
+    val canBlockArtist = remote && target.type == BrowseType.ARTIST && target.title.isNotBlank()
+    val isArtistBlocked = canBlockArtist && SessionTasteFeedback.normalizeArtist(target.title) in blockedArtists
     val pinnableId = target.browseId?.takeIf {
         target.type == BrowseType.PLAYLIST &&
             !it.startsWith(OfflinePlaylists.PREFIX) && !it.startsWith(LocalGroups.PREFIX)
@@ -1103,13 +1107,19 @@ private fun AppBrowseMenuBody(
             )
         }.takeIf { downloadable && hasPlayableSongs },
         onShare = target.browseId
-            ?.takeIf { remote && (target.type == BrowseType.ALBUM || target.type == BrowseType.PLAYLIST) }
+            ?.takeIf {
+                remote && (
+                    target.type == BrowseType.ALBUM ||
+                        target.type == BrowseType.PLAYLIST ||
+                        target.type == BrowseType.ARTIST
+                    )
+            }
             ?.let { id ->
                 {
-                    val url = if (target.type == BrowseType.PLAYLIST) {
-                        "https://music.youtube.com/playlist?list=${id.removePrefix("VL")}"
-                    } else {
-                        "https://music.youtube.com/browse/$id"
+                    val url = when (target.type) {
+                        BrowseType.PLAYLIST -> "https://music.youtube.com/playlist?list=${id.removePrefix("VL")}"
+                        BrowseType.ARTIST -> "https://music.youtube.com/channel/$id"
+                        else -> "https://music.youtube.com/browse/$id"
                     }
                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
@@ -1147,6 +1157,25 @@ private fun AppBrowseMenuBody(
                 shell.browseActions = null
             }
         },
+        isArtistBlocked = isArtistBlocked,
+        onToggleBlockArtist = if (canBlockArtist) {
+            {
+                val nowBlocked = viewModel.toggleBlockArtist(target.title)
+                if (nowBlocked) {
+                    val key = SessionTasteFeedback.normalizeArtist(target.title)
+                    if (key.isNotBlank()) controller?.pruneArtistAutoplay(key)
+                }
+                Toast.makeText(
+                    context,
+                    context.getString(
+                        if (nowBlocked) R.string.artist_blocked_toast else R.string.artist_unblocked_toast,
+                        target.title,
+                    ),
+                    Toast.LENGTH_SHORT,
+                ).show()
+                shell.browseActions = null
+            }
+        } else null,
         onRename = playlist?.let { p ->
             { name: String -> shell.browseActions = null; viewModel.renamePlaylist(p, name) }
         } ?: offlineEditable?.let { p ->

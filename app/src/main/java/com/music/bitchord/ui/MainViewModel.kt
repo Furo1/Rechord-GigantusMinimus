@@ -1826,6 +1826,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Dismisses a Featured card ("Not interested") and cools down its seed/artist. */
     fun dismissTopPick(pick: TopPick) = feedDelegate.dismissTopPick(pick)
 
+    /** Permanently blocks/unblocks an artist from algorithmic recommendations. */
+    fun toggleBlockArtist(artistName: String): Boolean = feedDelegate.toggleBlockArtist(artistName)
+
     /**
      * A feed that can be pulled down to refresh. Tracked per feed rather than
      * as one flag: a pull on Library while Home is still refreshing in the

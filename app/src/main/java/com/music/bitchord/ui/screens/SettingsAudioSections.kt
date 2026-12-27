@@ -1338,6 +1338,40 @@ internal fun SettingsContentPreferencesSection(
                     onClick = { AppSettings.setSquareVideoThumbnails(!squareVideoThumbnails) },
                 )
             }
+            var showBlockedArtists by remember { mutableStateOf(false) }
+            val blockedArtists by com.music.bitchord.playback.SessionTasteFeedback.blockedArtistsFlow.collectAsStateWithLifecycle()
+            val blockedArtistsTitle = stringResource(R.string.blocked_artists)
+            row(blockedArtistsTitle, "artist", "block", "hide", "recommend", "mute", "autoplay") {
+                SettingsRow(
+                    icon = SfIcons.VisibilityOff,
+                    title = blockedArtistsTitle,
+                    subtitle = stringResource(R.string.blocked_artists_subtitle),
+                    trailing = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (blockedArtists.isNotEmpty()) {
+                                Text(
+                                    text = blockedArtists.size.toString(),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Icon(
+                                SfIcons.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    },
+                    onClick = { showBlockedArtists = true },
+                )
+            }
+            if (showBlockedArtists) {
+                BlockedArtistsDialog(onDismiss = { showBlockedArtists = false })
+            }
         }
 
     }
