@@ -80,6 +80,7 @@ import com.music.bitchord.data.model.QueueTier
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.TrackMutationTarget
 import com.music.bitchord.data.model.resolveMutationTarget
+import com.music.bitchord.data.settings.AppMode
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.KeepScreenOnMode
 import com.music.bitchord.data.settings.NowPlayingLayout
@@ -330,6 +331,7 @@ private fun PlayerLayoutPickerDialog(
                 },
                 onDismiss = onDismiss,
                 artwork = artwork,
+                defaultSeekbarStyle = AppSettings.seekbarStyle.value,
                 availableHeight = dialogMaxHeight,
             )
         }
@@ -436,7 +438,7 @@ internal fun AppNowPlayingContent(
 
     val displayedSong = rememberDisplayedPlayerSong(song, shell)
     val playedBy = partyState
-        .takeIf { it.inParty && it.playback.track?.videoId == displayedSong.videoId }
+        .takeIf { !localOnly && it.inParty && it.playback.track?.videoId == displayedSong.videoId }
         ?.playback
         ?.let { playback ->
             playback.startedByName?.takeIf(String::isNotBlank)
@@ -853,6 +855,7 @@ internal fun FullVideoModeEffect(
     appForeground: Boolean,
     controller: MediaController?,
     switchingAudioVersion: Boolean,
+    localOnly: Boolean,
     videoModeSong: Song?,
     queueIndex: Int,
     convertedFromVideo: Song?,
@@ -863,9 +866,14 @@ internal fun FullVideoModeEffect(
 ) {
     val activeVideoMode = fullVideoMode.value
     LaunchedEffect(
-        activeVideoMode, showNowPlaying, appForeground, controller, switchingAudioVersion,
+        activeVideoMode, showNowPlaying, appForeground, controller, switchingAudioVersion, localOnly,
         videoModeSong?.videoId, videoModeSong?.queueEntryId, queueIndex,
     ) {
+        if (localOnly) {
+            fullVideoMode.value = false
+            fullVideoSearching.value = false
+            return@LaunchedEffect
+        }
         if (!activeVideoMode || !showNowPlaying || !appForeground) return@LaunchedEffect
         if (switchingAudioVersion) {
             fullVideoSearching.value = true
@@ -876,7 +884,8 @@ internal fun FullVideoModeEffect(
         val index = activeController.currentMediaItemIndex
         fun isCurrent(): Boolean {
             val song = activeController.currentMediaItem?.toSong() ?: return false
-            return fullVideoMode.value && showNowPlaying && controller === activeController &&
+            return AppSettings.appMode.value != AppMode.LOCAL_ONLY &&
+                fullVideoMode.value && showNowPlaying && controller === activeController &&
                 activeController.currentMediaItemIndex == index && song.videoId == current.videoId &&
                 song.queueEntryId == current.queueEntryId
         }

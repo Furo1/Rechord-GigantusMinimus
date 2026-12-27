@@ -352,6 +352,15 @@
     <string name="enable_high_performance_confirmation">Attivala solo se l\'uso della batteria di ReChord è impostato su Illimitato. Android può comunque limitare la frequenza di aggiornamento quando il dispositivo è caldo o ha poca batteria.</string>
     <string name="enable">Attiva</string>
     <string name="not_yet">Non ancora</string>
+    <string name="background_playback">Continua a riprodurre in background</string>
+    <string name="background_playback_allowed">Consentito</string>
+    <string name="background_playback_limited">Limitato dalle impostazioni batteria del telefono</string>
+    <string name="background_playback_restricted">Limitato. La musica può fermarsi quando esci da ReChord.</string>
+    <string name="background_playback_message">Il telefono può chiudere ReChord per risparmiare batteria, e la musica si ferma con lui. Lascia che ReChord resti in background per evitarlo. Potrebbe consumare un po\' più di batteria.</string>
+    <string name="background_playback_unrestricted_hint">Nelle impostazioni dell\'app, apri Batteria e scegli Illimitato.</string>
+    <string name="background_playback_phone_hint">Alcuni telefoni hanno anche un interruttore proprio per l\'uso della batteria in background.</string>
+    <string name="background_playback_open_app_settings">Apri impostazioni app</string>
+    <string name="background_playback_allow">Consenti</string>
     <string name="activity">Attività</string>
     <string name="activity_competing">In gara</string>
     <string name="activity_dialog_message">Il verbo mostrato sopra la scheda.</string>
@@ -2235,4 +2244,16 @@
     <string name="local_duplicates_later">Più tardi</string>
     <string name="local_duplicates_delete_count">Elimina (%1$d)</string>
     <string name="local_duplicates_confirm_delete_count">Conferma (%1$d)</string>
+    <string name="retrying_match">Ricerca corrispondenza…</string>
+    <string name="match_retry_not_found">Ancora non disponibile su YouTube Music</string>
+    <string name="filter_ai_music">Filtra musica IA</string>
+    <string name="filter_ai_music_subtitle">Nascondi brani YouTube generati da IA da Home, Ricerca e Radio</string>
+    <string name="ai_filter_clear_allowlist">Reimposta eccezioni filtro IA</string>
+    <string name="ai_filter_allowlist_count">%1$d consentiti</string>
+    <string name="ai_filter_mark_not_ai">Non è IA (Consenti artista)</string>
+    <string name="seekbar_style">Stile della barra di avanzamento</string>
+    <string name="seekbar_style_subtitle">Stile della barra di avanzamento del lettore predefinito</string>
+    <string name="seekbar_style_capsule">Capsula</string>
+    <string name="seekbar_style_bold">Grassetto</string>
+    <string name="seekbar_style_classic">Classico</string>
 </resources>

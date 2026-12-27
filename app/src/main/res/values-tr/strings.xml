@@ -334,6 +334,15 @@
     <string name="enable_high_performance_confirmation">Yalnızca ReChord\'un pil kullanımı Sınırsız olarak ayarlıysa etkinleştirin. Cihaz ısındığında veya pil azaldığında Android yine de yenileme hızını sınırlayabilir.</string>
     <string name="enable">Etkinleştir</string>
     <string name="not_yet">Henüz değil</string>
+    <string name="background_playback">Arka planda çalmaya devam et</string>
+    <string name="background_playback_allowed">İzin verildi</string>
+    <string name="background_playback_limited">Telefonunuzun pil ayarları tarafından sınırlandı</string>
+    <string name="background_playback_restricted">Kısıtlı. ReChord\'dan çıktığınızda müzik durabilir.</string>
+    <string name="background_playback_message">Telefonunuz pil tasarrufu için ReChord\'u durdurabilir ve müzik de onunla birlikte durur. Bunu önlemek için ReChord\'un arka planda çalışmasına izin verin. Biraz daha fazla pil kullanabilir.</string>
+    <string name="background_playback_unrestricted_hint">Uygulama ayarlarında Pil\'i açın ve Sınırsız\'ı seçin.</string>
+    <string name="background_playback_phone_hint">Bazı telefonların arka planda güç kullanımı için ayrı bir anahtarı da bulunur.</string>
+    <string name="background_playback_open_app_settings">Uygulama ayarlarını aç</string>
+    <string name="background_playback_allow">İzin ver</string>
     <string name="activity">Etkinlik</string>
     <string name="activity_competing">Yarışıyor</string>
     <string name="activity_dialog_message">Kartın üstünde gösterilen fiil.</string>
@@ -2253,4 +2262,16 @@
     <string name="local_duplicates_later">Daha sonra</string>
     <string name="local_duplicates_delete_count">Sil (%1$d)</string>
     <string name="local_duplicates_confirm_delete_count">Silmeyi onayla (%1$d)</string>
+    <string name="retrying_match">Eşleşme aranıyor…</string>
+    <string name="match_retry_not_found">YouTube Music\'te hâlâ kullanılamıyor</string>
+    <string name="filter_ai_music">Yapay zeka müziğini filtrele</string>
+    <string name="filter_ai_music_subtitle">Yapay zeka üretimi YouTube şarkılarını Ana Sayfa, Arama ve Radyodan gizle</string>
+    <string name="ai_filter_clear_allowlist">Yapay zeka filtresi izin listesini sıfırla</string>
+    <string name="ai_filter_allowlist_count">%1$d izinli</string>
+    <string name="ai_filter_mark_not_ai">Yapay zeka değil (Sanatçıya izin ver)</string>
+    <string name="seekbar_style">İlerleme çubuğu stili</string>
+    <string name="seekbar_style_subtitle">Varsayılan oynatıcı ilerleme çubuğu stili</string>
+    <string name="seekbar_style_capsule">Kapsül</string>
+    <string name="seekbar_style_bold">Kalın</string>
+    <string name="seekbar_style_classic">Klasik</string>
 </resources>

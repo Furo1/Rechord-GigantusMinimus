@@ -74,6 +74,8 @@ import com.music.bitchord.data.webdav.WebDavUploads
 import com.music.bitchord.download.DownloadState
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.playback.SleepTimer
+import com.music.bitchord.playback.showStartRadioAction
+import com.music.bitchord.playback.showVideoMenuActions
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.theme.ArtworkPalette
@@ -254,6 +256,28 @@ fun SongActionsMenu(
         fun startsGroup(): Boolean = drawnAny.also { drawnAny = true }
         val canRate = mutationTarget != TrackMutationTarget.NONE
         val shareAction = onShare?.takeIf { song.hasYouTubeIdentity() && song.localUri == null }
+        val aiFilterEnabled by com.music.bitchord.data.aifilter.AiMusicFilter.enabled.collectAsStateWithLifecycle()
+        val flaggedAi by com.music.bitchord.data.aifilter.AiMusicFilter.flaggedVideoIds.collectAsStateWithLifecycle()
+        if (aiFilterEnabled && song.videoId in flaggedAi) {
+            if (startsGroup()) IosMenuSeparator()
+            ActionRow(
+                icon = SfIcons.Check,
+                label = stringResource(R.string.ai_filter_mark_not_ai),
+                accent = palette.accent,
+                onClick = {
+                    val channels = buildList {
+                        song.artistId?.let { add(it) }
+                        song.artists.forEach { ref -> ref.browseId?.let { add(it) } }
+                    }
+                    val artistNames = buildList {
+                        if (song.artist.isNotBlank()) add(song.artist)
+                        song.artists.forEach { ref -> if (ref.name.isNotBlank()) add(ref.name) }
+                    }
+                    val keys = com.music.bitchord.data.aifilter.AiMusicFilter.allowKeysFor(song.videoId, channels, artistNames)
+                    com.music.bitchord.data.settings.AppSettings.allowAiKeys(keys)
+                },
+            )
+        }
 
         if (fromQueue && (onPlayNextInQueue != null || onToggleStopAfterTrack != null || onSelectSongs != null || onRemoveFromQueue != null)) {
             if (startsGroup()) IosMenuSeparator()
@@ -294,12 +318,14 @@ fun SongActionsMenu(
             }
         }
 
-        if (onNowPlayingLayout != null || onVideoMode != null || onEqualizer != null || onSpeedPitch != null) {
+        val showVideoActions = showVideoMenuActions(localOnly)
+        val showStartRadio = showStartRadioAction(localOnly)
+        if (onNowPlayingLayout != null || (onVideoMode != null && showVideoActions) || onEqualizer != null || onSpeedPitch != null) {
             if (startsGroup()) IosMenuSeparator()
             onNowPlayingLayout?.let {
                 ActionRow(SfIcons.Appearance, stringResource(R.string.now_playing_layout), accent = palette.accent, onClick = it)
             }
-            onVideoMode?.let {
+            if (showVideoActions) onVideoMode?.let {
                 ActionRow(SfIcons.Video, stringResource(R.string.video_mode), accent = palette.accent, onClick = it)
             }
             onEqualizer?.let {
@@ -374,7 +400,7 @@ fun SongActionsMenu(
         // a substituted copy, the other for a track held on YouTube's own —
         // and between them they are the whole of the choice, which is why they
         // sit in the same group.
-        if (onRollbackToOriginal != null || onUpgradeQuality != null || onToggleAudioVersion != null) {
+        if (onRollbackToOriginal != null || onUpgradeQuality != null || (onToggleAudioVersion != null && showVideoActions)) {
             if (startsGroup()) IosMenuSeparator()
             (onRollbackToOriginal ?: onUpgradeQuality)?.let {
                 ActionRow(
@@ -394,7 +420,7 @@ fun SongActionsMenu(
             // Which recording, not which quality — a different question from
             // the row above, so it sits right under it rather than merged
             // into it.
-            onToggleAudioVersion?.let {
+            if (showVideoActions) onToggleAudioVersion?.let {
                 ActionRow(
                     icon = if (isAudioVersion) SfIcons.Video else SfIcons.MusicNote,
                     label = stringResource(
@@ -442,13 +468,28 @@ fun SongActionsMenu(
         // Where the track goes next, and what is kept of it. The file rows
         // ride in this group rather than one of their own because for a
         // device file they can all be absent, and a group may not be empty.
-        if (startsGroup()) IosMenuSeparator()
-        ActionRow(
-            icon = SfIcons.Radio,
-            label = stringResource(R.string.start_radio),
-            accent = palette.accent,
-            onClick = onStartRadio,
-        )
+        val hasTrackActions = showStartRadio ||
+            (!fromQueue && !fromNowPlaying) ||
+            !isOffline ||
+            (!fromNowPlaying && onRemoveFromCache != null) ||
+            onUploadToWebDav != null ||
+            onRemoveFromHistory != null ||
+            onEditTags != null ||
+            onChangeArtwork != null ||
+            onSaveLyrics != null ||
+            onRemoveFromLibrary != null ||
+            onDeleteFromDevice != null
+        if (hasTrackActions) {
+            if (startsGroup()) IosMenuSeparator()
+        }
+        if (showStartRadio) {
+            ActionRow(
+                icon = SfIcons.Radio,
+                label = stringResource(R.string.start_radio),
+                accent = palette.accent,
+                onClick = onStartRadio,
+            )
+        }
         if (!fromQueue && !fromNowPlaying) {
             ActionRow(
                 icon = SfIcons.PlayNext,

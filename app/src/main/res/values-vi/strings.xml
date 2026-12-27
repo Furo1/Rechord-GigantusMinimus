@@ -342,6 +342,15 @@
     <string name="enable_high_performance_confirmation">Chỉ bật nếu mức sử dụng pin của ReChord được đặt thành Không hạn chế. Android vẫn có thể giới hạn tần số quét khi thiết bị nóng hoặc pin yếu.</string>
     <string name="enable">Bật</string>
     <string name="not_yet">Chưa bật</string>
+    <string name="background_playback">Tiếp tục phát trong nền</string>
+    <string name="background_playback_allowed">Được phép</string>
+    <string name="background_playback_limited">Bị giới hạn bởi cài đặt pin của điện thoại</string>
+    <string name="background_playback_restricted">Bị hạn chế. Nhạc có thể dừng khi bạn rời khỏi ReChord.</string>
+    <string name="background_playback_message">Điện thoại có thể đóng ReChord để tiết kiệm pin, và nhạc cũng sẽ dừng theo. Hãy cho ReChord chạy trong nền để ngăn điều này. Có thể sẽ tốn thêm một chút pin.</string>
+    <string name="background_playback_unrestricted_hint">Trong cài đặt ứng dụng, mở Pin và chọn Không hạn chế.</string>
+    <string name="background_playback_phone_hint">Một số điện thoại cũng có công tắc riêng để quản lý việc dùng pin trong nền.</string>
+    <string name="background_playback_open_app_settings">Mở cài đặt ứng dụng</string>
+    <string name="background_playback_allow">Cho phép</string>
     <string name="activity">Hoạt động</string>
     <string name="activity_competing">Đang thi đấu</string>
     <string name="activity_dialog_message">Động từ hiển thị phía trên thẻ.</string>
@@ -2203,4 +2212,16 @@
     <string name="local_duplicates_later">Để sau</string>
     <string name="local_duplicates_delete_count">Xóa (%1$d)</string>
     <string name="local_duplicates_confirm_delete_count">Xác nhận xóa (%1$d)</string>
+    <string name="retrying_match">Đang tìm bản khớp…</string>
+    <string name="match_retry_not_found">Vẫn chưa có trên YouTube Music</string>
+    <string name="filter_ai_music">Lọc nhạc AI</string>
+    <string name="filter_ai_music_subtitle">Ẩn bài hát YouTube do AI tạo khỏi Trang chủ, Tìm kiếm và Radio</string>
+    <string name="ai_filter_clear_allowlist">Đặt lại danh sách cho phép bộ lọc AI</string>
+    <string name="ai_filter_allowlist_count">Đã cho phép %1$d</string>
+    <string name="ai_filter_mark_not_ai">Không phải AI (Cho phép nghệ sĩ)</string>
+    <string name="seekbar_style">Kiểu thanh tiến trình</string>
+    <string name="seekbar_style_subtitle">Kiểu thanh tiến trình của trình phát mặc định</string>
+    <string name="seekbar_style_capsule">Viên nang</string>
+    <string name="seekbar_style_bold">Đậm</string>
+    <string name="seekbar_style_classic">Cổ điển</string>
 </resources>

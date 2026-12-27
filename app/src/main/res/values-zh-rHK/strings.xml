@@ -279,6 +279,15 @@
     <string name="enable_high_performance_confirmation">僅當 ReChord 的電量使用設定為“不受限制”時才啟用。裝置發熱或電量不足時，Android 仍可能限制重新整理率。</string>
     <string name="enable">啟用</string>
     <string name="not_yet">暫不</string>
+    <string name="background_playback">在背景繼續播放</string>
+    <string name="background_playback_allowed">已允許</string>
+    <string name="background_playback_limited">受手機電池設定限制</string>
+    <string name="background_playback_restricted">受限。離開 ReChord 後，音樂可能會停止。</string>
+    <string name="background_playback_message">手機可能會為了省電而關閉 ReChord，音樂也會隨之停止。讓 ReChord 在背景執行即可避免這種情況。這可能會多耗用一點電量。</string>
+    <string name="background_playback_unrestricted_hint">在應用程式設定中，開啟「電池」並選擇「不受限制」。</string>
+    <string name="background_playback_phone_hint">部分手機還有各自的背景耗電開關。</string>
+    <string name="background_playback_open_app_settings">開啟應用程式設定</string>
+    <string name="background_playback_allow">允許</string>
     <string name="activity">活動</string>
     <string name="activity_competing">競賽</string>
     <string name="activity_dialog_message">顯示在卡片上方的動詞。</string>
@@ -2258,4 +2267,16 @@
     <string name="local_duplicates_later">稍後</string>
     <string name="local_duplicates_delete_count">刪除 (%1$d)</string>
     <string name="local_duplicates_confirm_delete_count">確認刪除 (%1$d)</string>
+    <string name="retrying_match">正在尋找配對…</string>
+    <string name="match_retry_not_found">YouTube Music 上仍無法播放</string>
+    <string name="filter_ai_music">過濾 AI 音樂</string>
+    <string name="filter_ai_music_subtitle">在首頁、搜尋及電台中隱藏 AI 生成的 YouTube 歌曲</string>
+    <string name="ai_filter_clear_allowlist">重設 AI 過濾白名單</string>
+    <string name="ai_filter_allowlist_count">已允許 %1$d 項</string>
+    <string name="ai_filter_mark_not_ai">非 AI（允許此藝人）</string>
+    <string name="seekbar_style">進度條樣式</string>
+    <string name="seekbar_style_subtitle">預設播放器進度條的樣式</string>
+    <string name="seekbar_style_capsule">膠囊</string>
+    <string name="seekbar_style_bold">粗體</string>
+    <string name="seekbar_style_classic">經典</string>
 </resources>

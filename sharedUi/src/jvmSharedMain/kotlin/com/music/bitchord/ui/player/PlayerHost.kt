@@ -14,6 +14,7 @@ import com.music.bitchord.data.model.StopAfterTrack
 import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.settings.LastPlayerScreen
 import com.music.bitchord.data.settings.NowPlayingLayout
+import com.music.bitchord.data.settings.SeekbarStyle
 import com.music.bitchord.data.settings.LyricsStyle
 import com.music.bitchord.data.settings.VinylAppearance
 import com.music.bitchord.data.settings.TapeDeckAppearance
@@ -318,6 +319,7 @@ interface PlayerSettingsSource {
     val canvasOverCellular: StateFlow<Boolean>
     val fullBleedArtwork: StateFlow<Boolean>
     val nativeAspectArtwork: StateFlow<Boolean> get() = DefaultFalse
+    val seekbarStyle: StateFlow<SeekbarStyle> get() = DefaultSeekbarStyle
     val showTotalDuration: StateFlow<Boolean> get() = DefaultFalse
     val hideSongStatus: StateFlow<Boolean>
     /** Hides the lyrics preview strip on the main and mini player screens. */
@@ -359,6 +361,8 @@ interface PlayerSettingsSource {
     val showBestPart: StateFlow<Boolean> get() = DefaultTrue
     /** Whether the output / Listen Together pill sits under the transport. */
     val showListenTogetherButton: StateFlow<Boolean> get() = DefaultTrue
+    /** True in Local only app mode, where online-only player entries are hidden. */
+    val localOnlyMode: StateFlow<Boolean> get() = DefaultFalse
     val smartAnalysis: StateFlow<SmartAnalysis>
     /**
      * Automix's detailed stats line — both songs' analysis, then the planned
@@ -406,6 +410,7 @@ sealed interface LyricsAutoSyncState {
 
 private val DefaultFalse = MutableStateFlow(false)
 private val DefaultTrue = MutableStateFlow(true)
+private val DefaultSeekbarStyle = MutableStateFlow(SeekbarStyle.CAPSULE)
 private val DefaultLyricsStyle = MutableStateFlow(LyricsStyle.DEFAULT)
 private val DefaultVinylAppearance = MutableStateFlow(VinylAppearance())
 private val DefaultPosterVisualizer = MutableStateFlow(false)
@@ -417,6 +422,12 @@ private val DefaultLyricsAutoSync = MutableStateFlow<LyricsAutoSyncState>(Lyrics
 private val defaultAutoMixArtwork: StateFlow<AutoMixArtworkPreferences> = MutableStateFlow(AutoMixArtworkPreferences())
 private val defaultAutomixLiveBadge: StateFlow<Boolean> = MutableStateFlow(true)
 private val defaultSmartMixStatus: StateFlow<AutomixLiveStatus?> = MutableStateFlow(null)
+
+/** Whether the player's Audio output sheet offers the Listen Together row. */
+internal fun listenTogetherEntryVisible(localOnly: Boolean): Boolean = !localOnly
+
+/** Whether the player's Audio output sheet offers the Cast row. */
+internal fun castEntryVisible(localOnly: Boolean): Boolean = !localOnly
 
 /** The player's name for the installed host's settings, read where AppSettings used to be. */
 internal val PlayerSettings: PlayerSettingsSource

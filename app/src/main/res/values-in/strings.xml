@@ -279,6 +279,15 @@
     <string name="enable_high_performance_confirmation">Aktifkan hanya jika penggunaan baterai ReChord diatur ke Tidak Dibatasi. Android tetap dapat membatasi refresh rate saat perangkat panas atau baterai lemah.</string>
     <string name="enable">Aktifkan</string>
     <string name="not_yet">Belum</string>
+    <string name="background_playback">Tetap putar di latar belakang</string>
+    <string name="background_playback_allowed">Diizinkan</string>
+    <string name="background_playback_limited">Dibatasi oleh pengaturan baterai ponsel Anda</string>
+    <string name="background_playback_restricted">Dibatasi. Musik dapat berhenti saat Anda keluar dari ReChord.</string>
+    <string name="background_playback_message">Ponsel Anda dapat menghentikan ReChord untuk menghemat baterai, dan musik ikut berhenti. Biarkan ReChord berjalan di latar belakang untuk mencegahnya. Penggunaan baterai mungkin sedikit lebih besar.</string>
+    <string name="background_playback_unrestricted_hint">Di pengaturan aplikasi, buka Baterai dan pilih Tidak Dibatasi.</string>
+    <string name="background_playback_phone_hint">Beberapa ponsel juga punya sakelar sendiri untuk penggunaan daya di latar belakang.</string>
+    <string name="background_playback_open_app_settings">Buka pengaturan aplikasi</string>
+    <string name="background_playback_allow">Izinkan</string>
     <string name="activity">Aktivitas</string>
     <string name="activity_competing">Berkompetisi</string>
     <string name="activity_dialog_message">Kata kerja yang ditampilkan di atas kartu.</string>
@@ -2263,4 +2272,16 @@
     <string name="local_duplicates_later">Nanti</string>
     <string name="local_duplicates_delete_count">Hapus (%1$d)</string>
     <string name="local_duplicates_confirm_delete_count">Konfirmasi hapus (%1$d)</string>
+    <string name="retrying_match">Mencari kecocokan…</string>
+    <string name="match_retry_not_found">Masih tidak tersedia di YouTube Music</string>
+    <string name="filter_ai_music">Filter musik AI</string>
+    <string name="filter_ai_music_subtitle">Sembunyikan lagu YouTube buatan AI dari Beranda, Pencarian, dan Radio</string>
+    <string name="ai_filter_clear_allowlist">Reset daftar izin filter AI</string>
+    <string name="ai_filter_allowlist_count">%1$d diizinkan</string>
+    <string name="ai_filter_mark_not_ai">Bukan AI (Izinkan artis)</string>
+    <string name="seekbar_style">Gaya bilah kemajuan</string>
+    <string name="seekbar_style_subtitle">Gaya bilah kemajuan pemutar Default</string>
+    <string name="seekbar_style_capsule">Kapsul</string>
+    <string name="seekbar_style_bold">Tebal</string>
+    <string name="seekbar_style_classic">Klasik</string>
 </resources>

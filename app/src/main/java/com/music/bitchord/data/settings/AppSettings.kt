@@ -723,6 +723,12 @@ object AppSettings {
     /** Keep playing similar music once the queue runs out. */
     val autoplay = MutableStateFlow(true)
 
+    /** Hide AI-generated YouTube songs from Home, Search, and Radio/AutoPlay. */
+    val filterAiMusic = MutableStateFlow(false)
+
+    /** Personal "Not AI" allowlist keys (`@handle`, `UC...` channel ID, or `video:<id>`). */
+    val aiFilterAllowlist = MutableStateFlow<Set<String>>(emptySet())
+
     /** Autoplay balance: Familiar (closer to known artists/tracks) vs Discovery (fresh relevant tracks). */
     val autoplayMode = MutableStateFlow(com.music.bitchord.data.model.AutoplayMode.FAMILIAR)
 
@@ -979,6 +985,7 @@ object AppSettings {
 
     /** Shows the track's total duration at the end of the player scrubber. */
     val showTotalDuration = MutableStateFlow(false)
+    val seekbarStyle = MutableStateFlow(SeekbarStyle.CAPSULE)
 
     /**
      * What the main player stands on below the artwork.
@@ -1627,6 +1634,10 @@ object AppSettings {
             AppFont.valueOf(prefs.getString(KEY_APP_FONT, null) ?: AppFont.DEFAULT.name)
         }.getOrDefault(AppFont.DEFAULT)
         autoplay.value = prefs.getBoolean(KEY_AUTOPLAY, true)
+        filterAiMusic.value = prefs.getBoolean(KEY_FILTER_AI_MUSIC, false)
+        aiFilterAllowlist.value = prefs.getStringSet(KEY_AI_FILTER_ALLOWLIST, emptySet()).orEmpty().toSet()
+        com.music.bitchord.data.aifilter.AiMusicFilter.setAllowlist(aiFilterAllowlist.value)
+        com.music.bitchord.data.aifilter.AiMusicFilter.setEnabled(filterAiMusic.value)
         autoplayMode.value = runCatching {
             com.music.bitchord.data.model.AutoplayMode.valueOf(
                 prefs.getString("autoplay_mode", null) ?: com.music.bitchord.data.model.AutoplayMode.FAMILIAR.name,
@@ -1733,6 +1744,9 @@ object AppSettings {
         fullBleedDetailArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, false)
         detailMeshBackground.value = prefs.getBoolean(KEY_DETAIL_MESH_BACKGROUND, true)
         showTotalDuration.value = prefs.getBoolean(KEY_SHOW_TOTAL_DURATION, false)
+        seekbarStyle.value = SeekbarStyle.entries
+            .firstOrNull { it.name == prefs.getString(KEY_SEEKBAR_STYLE, null) }
+            ?: SeekbarStyle.CAPSULE
         // The old legacy mesh switch answers until a theme has been picked.
         val savedLayout = prefs.getString(KEY_NOW_PLAYING_LAYOUT, null)
         nowPlayingLayout.value = NowPlayingLayout.entries.firstOrNull { it.name == savedLayout }
@@ -2040,6 +2054,28 @@ object AppSettings {
     fun setAutoplay(value: Boolean) {
         autoplay.value = value
         prefs.edit().putBoolean(KEY_AUTOPLAY, value).apply()
+    }
+
+    fun setFilterAiMusic(value: Boolean) {
+        // Update engine state before publishing the Flow so synchronous Main.immediate
+        // collectors (Feed/Search delegates) never read the previous toggle state.
+        com.music.bitchord.data.aifilter.AiMusicFilter.setEnabled(value)
+        filterAiMusic.value = value
+        prefs.edit().putBoolean(KEY_FILTER_AI_MUSIC, value).apply()
+    }
+
+    fun allowAiKeys(keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        val updated = (aiFilterAllowlist.value + keys).toSet()
+        com.music.bitchord.data.aifilter.AiMusicFilter.setAllowlist(updated)
+        aiFilterAllowlist.value = updated
+        prefs.edit().putStringSet(KEY_AI_FILTER_ALLOWLIST, updated).apply()
+    }
+
+    fun clearAiAllowlist() {
+        com.music.bitchord.data.aifilter.AiMusicFilter.setAllowlist(emptySet())
+        aiFilterAllowlist.value = emptySet()
+        prefs.edit().remove(KEY_AI_FILTER_ALLOWLIST).apply()
     }
 
     fun setShuffleEnabled(value: Boolean) {
@@ -2938,6 +2974,7 @@ object AppSettings {
         tapeDeckHideVolume: Boolean = hideTapeDeckVolumeBar.value,
         speakerHideVolume: Boolean = hideSpeakerVolumeBar.value,
         nativeAspect: Boolean = nativeAspectArtwork.value,
+        seekbarStyle: SeekbarStyle = this.seekbarStyle.value,
     ) {
         prefs.edit()
             .putString(KEY_NOW_PLAYING_LAYOUT, layout.name)
@@ -2949,6 +2986,7 @@ object AppSettings {
             .putBoolean(KEY_FULL_BLEED_ARTWORK, fullBleed)
             .putBoolean(KEY_NATIVE_ASPECT_ARTWORK, nativeAspect)
             .putString(KEY_PLAYER_THEME, theme.name)
+            .putString(KEY_SEEKBAR_STYLE, seekbarStyle.name)
             .putBoolean(KEY_CANVAS_OVER_CELLULAR, coverOverCellular)
             .putBoolean(KEY_SPOTIFY_CANVAS_AUTO_HIDE, canvasAutoHide)
             .apply()
@@ -2960,10 +2998,17 @@ object AppSettings {
         fullBleedArtwork.value = fullBleed
         nativeAspectArtwork.value = nativeAspect
         playerTheme.value = theme
+        this.seekbarStyle.value = seekbarStyle
         canvasOverCellular.value = coverOverCellular
         spotifyCanvasAutoHide.value = canvasAutoHide
         updateEffectiveSpotifyCanvasSettings()
         nowPlayingLayout.value = layout
+    }
+
+    fun setSeekbarStyle(value: SeekbarStyle) {
+        if (seekbarStyle.value == value) return
+        seekbarStyle.value = value
+        prefs.edit().putString(KEY_SEEKBAR_STYLE, value.name).apply()
     }
 
     fun setNowPlayingLayout(value: NowPlayingLayout) {
@@ -4333,6 +4378,8 @@ object AppSettings {
     private const val KEY_THEME = "theme_mode"
     private const val KEY_APP_FONT = "app_font"
     private const val KEY_AUTOPLAY = "autoplay"
+    private const val KEY_FILTER_AI_MUSIC = "filter_ai_music"
+    private const val KEY_AI_FILTER_ALLOWLIST = "ai_filter_allowlist"
     private const val KEY_SHUFFLE_ENABLED = "shuffle_enabled"
     private const val KEY_PLAY_RESETS_SHUFFLE = "play_resets_shuffle"
     private const val KEY_CONTINUE_NEXT_ALBUM = "continue_next_album"
@@ -4401,6 +4448,7 @@ object AppSettings {
     private const val KEY_NOW_PLAYING_LAYOUT = "now_playing_layout"
     private const val KEY_LYRICS_STYLE = "lyrics_style"
     private const val KEY_SHOW_TOTAL_DURATION = "show_total_duration"
+    private const val KEY_SEEKBAR_STYLE = "seekbar_style"
     private const val KEY_PLAYER_THEME = "player_theme"
     private const val KEY_LEGACY_MESH_GRADIENT = "legacy_mesh_gradient"
     private const val KEY_LAST_PLAYER_SCREEN = "last_player_screen"
