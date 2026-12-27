@@ -4193,6 +4193,7 @@ object AppSettings {
         "downloaded_collections",
         "pending_download_jobs_v1",
         KEY_DOWNLOAD_FOLDER_URI,
+        KEY_DOWNLOAD_LIKED_SONGS,
         KEY_LOCAL_MUSIC_FOLDER_URI,
         KEY_LOCAL_MUSIC_SCAN_MODE,
         KEY_LOCAL_MUSIC_FOLDERS,

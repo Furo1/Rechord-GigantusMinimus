@@ -3796,6 +3796,11 @@ private fun LyricsUnavailableLine(trackKey: Any, modifier: Modifier = Modifier) 
         text = stringResource(Res.string.lyrics_not_available),
         style = MaterialTheme.typography.titleMedium.copy(
             shadow = Shadow(Color.Black.copy(alpha = 0.40f), Offset(0f, 1f), 5f),
+            lineHeight = STRIP_LINE_HEIGHT,
+            lineHeightStyle = LineHeightStyle(
+                alignment = LineHeightStyle.Alignment.Center,
+                trim = LineHeightStyle.Trim.None,
+            ),
         ),
         color = LocalPlayerAccent.current,
         maxLines = 1,

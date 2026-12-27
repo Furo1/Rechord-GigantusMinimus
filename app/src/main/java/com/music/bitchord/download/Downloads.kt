@@ -687,8 +687,10 @@ object Downloads {
         songs: List<Song>,
         from: String?,
         origin: DownloadOrigin? = null,
+        handledOut: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet(),
+        stillAllowed: () -> Boolean = { AppSettings.downloadsAllowedNow },
     ): Set<String> {
-        val handled = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        val handled = handledOut
         val claimed = synchronized(lock) {
             songs.filter { song ->
                 val id = song.videoId
@@ -717,7 +719,7 @@ object Downloads {
                                 handled += id
                                 return@withPermit
                             }
-                            if (!AppSettings.downloadsAllowedNow) return@withPermit
+                            if (!stillAllowed()) return@withPermit
                             val job = launch { run(context, song, origin) }
                             onRunning(id, job)
                             job.join()
