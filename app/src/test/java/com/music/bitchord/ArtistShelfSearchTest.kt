@@ -245,6 +245,25 @@ class ArtistShelfSearchTest {
         )
         assertFalse(emptyLibraryShowAll.showSearch)
         assertFalse(emptyLibraryShowAll.showSort)
+
+        // Online Artist channel: More (...) holds Share + Don't recommend artist; Profile stays visible
+        val onlineArtist = resolveDetailTopBarFlags(
+            isLibraryShowAll = false,
+            libraryShowAllHasItems = false,
+            hasActiveArtistShelf = false,
+            activeArtistShelfHasItems = false,
+            isReleaseDetail = false,
+            isLocalDetail = false,
+            isLocalArtistDetail = false,
+            hasActiveLocalPage = false,
+            releaseHasSongs = false,
+            isOnlineArtistChannel = true,
+            showLibraryHistory = false,
+            showHomeUpdate = false,
+        )
+        assertTrue(onlineArtist.showMore)
+        assertFalse(onlineArtist.showShare)
+        assertTrue(onlineArtist.showProfile)
     }
 
     @Test

@@ -2186,4 +2186,14 @@
     <string name="batch_tags_saved_files">已更新 %1$d 首曲目的標籤</string>
     <string name="batch_tags_saved_app_only">已為 %1$d 首曲目僅在應用程式內儲存標籤</string>
     <string name="batch_tags_saved_mixed">已更新 %1$d 個檔案（%2$d 個僅在應用程式內儲存）</string>
+    <string name="move_to_top">移至頂部</string>
+    <string name="playlist_quick_action">播放清單</string>
+    <string name="dont_recommend_artist">不要推薦此藝人</string>
+    <string name="recommend_artist_again">重新推薦此藝人</string>
+    <string name="blocked_artists">已封鎖的藝人</string>
+    <string name="blocked_artists_subtitle">從自動播放、電台和首頁推薦中排除</string>
+    <string name="blocked_artists_empty">目前沒有已封鎖的藝人。</string>
+    <string name="unblock">解除封鎖</string>
+    <string name="artist_blocked_toast">不再推薦 %1$s</string>
+    <string name="artist_unblocked_toast">已恢復推薦 %1$s</string>
 </resources>

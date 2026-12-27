@@ -2176,4 +2176,14 @@
     <string name="batch_tags_saved_files">%1$d parça için etiketler güncellendi</string>
     <string name="batch_tags_saved_app_only">%1$d parça için yalnızca uygulama etiketleri kaydedildi</string>
     <string name="batch_tags_saved_mixed">%1$d dosya güncellendi (%2$d yalnızca uygulamada)</string>
+    <string name="move_to_top">En üste taşı</string>
+    <string name="playlist_quick_action">Çalma listesi</string>
+    <string name="dont_recommend_artist">Sanatçıyı önerme</string>
+    <string name="recommend_artist_again">Sanatçıyı tekrar öner</string>
+    <string name="blocked_artists">Engellenen sanatçılar</string>
+    <string name="blocked_artists_subtitle">Otomatik oynatma, radyo ve Ana Sayfa önerilerinden hariç</string>
+    <string name="blocked_artists_empty">Henüz engellenen sanatçı yok.</string>
+    <string name="unblock">Engeli kaldır</string>
+    <string name="artist_blocked_toast">%1$s artık önerilmeyecek</string>
+    <string name="artist_unblocked_toast">%1$s için öneriler yeniden açıldı</string>
 </resources>

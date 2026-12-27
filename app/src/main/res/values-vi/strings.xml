@@ -2126,4 +2126,14 @@
     <string name="batch_tags_saved_files">Đã cập nhật thẻ cho %1$d bài hát</string>
     <string name="batch_tags_saved_app_only">Đã lưu thẻ chỉ trong ứng dụng cho %1$d bài hát</string>
     <string name="batch_tags_saved_mixed">Đã cập nhật %1$d tệp (%2$d chỉ lưu trong ứng dụng)</string>
+    <string name="move_to_top">Chuyển lên đầu</string>
+    <string name="playlist_quick_action">Danh sách</string>
+    <string name="dont_recommend_artist">Không đề xuất nghệ sĩ</string>
+    <string name="recommend_artist_again">Đề xuất lại nghệ sĩ</string>
+    <string name="blocked_artists">Nghệ sĩ đã chặn</string>
+    <string name="blocked_artists_subtitle">Loại khỏi Tự động phát, Radio và đề xuất Trang chủ</string>
+    <string name="blocked_artists_empty">Chưa có nghệ sĩ nào bị chặn.</string>
+    <string name="unblock">Bỏ chặn</string>
+    <string name="artist_blocked_toast">Sẽ không đề xuất %1$s</string>
+    <string name="artist_unblocked_toast">Đã bật lại đề xuất cho %1$s</string>
 </resources>

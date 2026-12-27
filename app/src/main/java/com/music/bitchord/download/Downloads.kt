@@ -3416,11 +3416,20 @@ internal fun resolvedDownloadDates(
     return (persistedAddedSeconds ?: modifiedSeconds) to modifiedSeconds
 }
 
-/** Premium source labels used in BitChord's Downloads list. */
-private fun StreamFormat.downloadBadge(): String? = when {
-    isDolbyAtmos -> "DOLBY"
-    codec.equals("flac", ignoreCase = true) || codec.equals("x-flac", ignoreCase = true) -> "FLAC"
-    else -> null
+/** Format labels used in ReChord's Downloads list. */
+internal fun StreamFormat.downloadBadge(): String? {
+    val resolvedCodec = codec?.trim().orEmpty()
+    val resolvedKbps = kbps
+    return when {
+        isDolbyAtmos -> "DOLBY"
+        resolvedCodec.equals("flac", ignoreCase = true) ||
+            resolvedCodec.equals("x-flac", ignoreCase = true) -> "FLAC"
+        resolvedCodec.equals("alac", ignoreCase = true) -> "ALAC"
+        resolvedCodec.equals("wav", ignoreCase = true) -> "WAV"
+        resolvedKbps != null && resolvedKbps > 0 && resolvedCodec.isNotEmpty() ->
+            "${resolvedCodec.uppercase(Locale.ROOT)} · $resolvedKbps kbps"
+        else -> null
+    }
 }
 
 /**

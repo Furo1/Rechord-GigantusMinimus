@@ -2271,4 +2271,14 @@
     <string name="batch_tags_saved_files">Теги обновлены для %1$d треков</string>
     <string name="batch_tags_saved_app_only">Теги сохранены только в приложении для %1$d треков</string>
     <string name="batch_tags_saved_mixed">Обновлено %1$d файлов (%2$d только в приложении)</string>
+    <string name="move_to_top">Переместить в начало</string>
+    <string name="playlist_quick_action">Плейлист</string>
+    <string name="dont_recommend_artist">Не рекомендовать исполнителя</string>
+    <string name="recommend_artist_again">Снова рекомендовать исполнителя</string>
+    <string name="blocked_artists">Скрытые исполнители</string>
+    <string name="blocked_artists_subtitle">Исключены из автовоспроизведения, радио и главной</string>
+    <string name="blocked_artists_empty">Нет скрытых исполнителей.</string>
+    <string name="unblock">Вернуть</string>
+    <string name="artist_blocked_toast">%1$s больше не будет рекомендоваться</string>
+    <string name="artist_unblocked_toast">Рекомендации для %1$s возобновлены</string>
 </resources>

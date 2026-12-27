@@ -2187,4 +2187,14 @@
     <string name="batch_tags_saved_files">%1$d曲のタグを更新しました</string>
     <string name="batch_tags_saved_app_only">%1$d曲のタグをアプリ内のみに保存しました</string>
     <string name="batch_tags_saved_mixed">%1$d件のファイルを更新しました（%2$d件はアプリ内のみ）</string>
+    <string name="move_to_top">先頭に移動</string>
+    <string name="playlist_quick_action">プレイリスト</string>
+    <string name="dont_recommend_artist">このアーティストをおすすめしない</string>
+    <string name="recommend_artist_again">このアーティストを再びおすすめする</string>
+    <string name="blocked_artists">ブロック済みアーティスト</string>
+    <string name="blocked_artists_subtitle">自動再生・ラジオ・ホームのおすすめから除外</string>
+    <string name="blocked_artists_empty">ブロック済みのアーティストはいません。</string>
+    <string name="unblock">解除</string>
+    <string name="artist_blocked_toast">%1$s をおすすめから除外しました</string>
+    <string name="artist_unblocked_toast">%1$s のおすすめを再開しました</string>
 </resources>

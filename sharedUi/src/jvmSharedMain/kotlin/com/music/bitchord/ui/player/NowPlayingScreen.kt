@@ -5220,7 +5220,7 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                                 if (canLike) {
                                     val liked = likeStatus == LikeStatus.LIKE
                                     CircleGlyph(
-                                        icon = if (liked) BitChordIcons.StarFilled else BitChordIcons.Star,
+                                        icon = if (liked) BitChordIcons.HeartFilled else BitChordIcons.Heart,
                                         contentDescription = stringResource(
                                             if (liked) Res.string.remove_from_liked else Res.string.like,
                                         ),
@@ -5835,7 +5835,7 @@ private fun DefaultDeckCreditsRow(
                 if (canLike) {
                     val liked = likeStatus == LikeStatus.LIKE
                     CircleGlyph(
-                        icon = if (liked) BitChordIcons.StarFilled else BitChordIcons.Star,
+                        icon = if (liked) BitChordIcons.HeartFilled else BitChordIcons.Heart,
                         contentDescription = stringResource(
                             if (liked) Res.string.remove_from_liked else Res.string.like,
                         ),

@@ -2277,4 +2277,14 @@
     <string name="batch_tags_saved_files">Zaktualizowano tagi dla %1$d utworów</string>
     <string name="batch_tags_saved_app_only">Zapisano tagi tylko w aplikacji dla %1$d utworów</string>
     <string name="batch_tags_saved_mixed">Zaktualizowano %1$d plików (%2$d tylko w aplikacji)</string>
+    <string name="move_to_top">Przenieś na górę</string>
+    <string name="playlist_quick_action">Playlista</string>
+    <string name="dont_recommend_artist">Nie polecaj wykonawcy</string>
+    <string name="recommend_artist_again">Polecaj wykonawcę ponownie</string>
+    <string name="blocked_artists">Zablokowani wykonawcy</string>
+    <string name="blocked_artists_subtitle">Wykluczeni z autoodtwarzania, radia i poleceń</string>
+    <string name="blocked_artists_empty">Brak zablokowanych wykonawców.</string>
+    <string name="unblock">Odblokuj</string>
+    <string name="artist_blocked_toast">Nie będziemy polecać %1$s</string>
+    <string name="artist_unblocked_toast">Wznowiono polecenia dla %1$s</string>
 </resources>

@@ -381,8 +381,8 @@ internal fun resolveDetailTopBarFlags(
     return DetailTopBarFlags(
         showSearch = showDetailActions && releaseHasSongs,
         showSort = showDetailActions,
-        showMore = threeSlotReleaseBar && (releaseHasSongs || isPlaylistDetail),
-        showShare = isOnlineArtistChannel,
+        showMore = (threeSlotReleaseBar && (releaseHasSongs || isPlaylistDetail)) || isOnlineArtistChannel,
+        showShare = false,
         showHistory = showLibraryHistory,
         showUpdate = showHomeUpdate,
     )

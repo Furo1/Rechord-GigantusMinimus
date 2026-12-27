@@ -2224,4 +2224,14 @@
     <string name="batch_tags_saved_files">התגיות עודכנו עבור %1$d רצועות</string>
     <string name="batch_tags_saved_app_only">התגיות נשמרו באפליקציה בלבד עבור %1$d רצועות</string>
     <string name="batch_tags_saved_mixed">%1$d קבצים עודכנו (%2$d נשמרו באפליקציה בלבד)</string>
+    <string name="move_to_top">העבר לראש הרשימה</string>
+    <string name="playlist_quick_action">פלייליסט</string>
+    <string name="dont_recommend_artist">אל תמליץ על האמן</string>
+    <string name="recommend_artist_again">המלץ שוב על האמן</string>
+    <string name="blocked_artists">אמנים חסומים</string>
+    <string name="blocked_artists_subtitle">מוחרגים מניגון אוטומטי, רדיו והמלצות בית</string>
+    <string name="blocked_artists_empty">אין עדיין אמנים חסומים.</string>
+    <string name="unblock">בטל חסימה</string>
+    <string name="artist_blocked_toast">לא נמליץ על %1$s</string>
+    <string name="artist_unblocked_toast">ההמלצות חזרו עבור %1$s</string>
 </resources>

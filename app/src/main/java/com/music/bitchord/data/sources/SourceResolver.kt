@@ -702,11 +702,10 @@ object SourceResolver {
      * measured reason.
      *
      * On the **High** rung step 1 is empty and every ranked source goes into
-     * step 2's race, asked for [StreamRequest.Best]. A bit-exact answer to that
-     * loses to any lossy copy that clears the floor below — someone who chose
-     * High over Lossless chose the smaller file — but is kept over YouTube's
-     * Opus when nothing lossy does: a FLAC from the user's own addon is a better
-     * answer to "best audio on offer" than a transcode from somewhere else.
+     * step 2's race, asked for [StreamRequest.Best]. Lossless answers are
+     * declined on High so someone who chose High over Lossless strictly gets a
+     * lossy file (falling back to YouTube's best lossy stream when no lossy
+     * source beats YouTube).
      *
      * ### The floor, and why a lossy answer can still lose to YouTube
      *
@@ -804,11 +803,9 @@ object SourceResolver {
         // tenths of a second is what that rule is tuned for, and a module that
         // beats it to the line with something thin is a case the floor below
         // catches by sending the download to YouTube.
-        // On the High rung a bit-exact answer is held back rather than thrown
-        // away: someone who picked High picked the ~8MB file, so any lossy copy
-        // that beats YouTube's AAC still wins, but a FLAC from their own addon
-        // is a better answer than YouTube's Opus when nothing lossy is on offer.
-        var losslessOverBudget: Pair<MusicSource, SourceStream>? = null
+        // On the High rung (wantsLossless == false), lossless-only answers are
+        // declined so High stays strictly lossy (~8 MB) and falls back to
+        // YouTube's best lossy stream when no lossy addon beats YouTube.
         val elsewhereBest = async {
             bestAcross(
                 elsewhere,
@@ -824,14 +821,13 @@ object SourceResolver {
                 refine = { _, stream -> keep(stream) },
                 timeoutMs = budgetMs,
             ) { source, stream ->
-                val ok = wantsLossless || stream.format.isLossless != true
+                val ok = shouldAcceptDownloadCandidate(wantsLossless, stream.format)
                 if (!ok) {
                     TrackLog.d(
                         TAG,
                         "${source.displayName} offered ${stream.format.summary}; " +
-                            "more than this download asked for, kept in reserve",
+                            "skipping lossless on non-Lossless download quality",
                     )
-                    if (losslessOverBudget == null) losslessOverBudget = source to stream
                 }
                 ok
             }
@@ -905,16 +901,6 @@ object SourceResolver {
             if (isBetter(stream.format, best?.second?.format)) best = source to stream
         }
         val lossy = best?.takeIf { beatsYouTubeAac(it.second.format) }
-        if (lossy == null) {
-            losslessOverBudget?.let { (source, stream) ->
-                TrackLog.d(
-                    TAG,
-                    "download: nothing lossy for '${target.title}' beats YouTube's AAC; " +
-                        "keeping ${source.displayName}'s ${stream.format.summary} instead",
-                )
-                return@coroutineScope stream
-            }
-        }
         val (winner, chosen) = lossy ?: run {
             best?.let { (source, stream) ->
                 TrackLog.d(
@@ -932,6 +918,9 @@ object SourceResolver {
         )
         chosen
     }
+
+    internal fun shouldAcceptDownloadCandidate(wantsLossless: Boolean, format: StreamFormat): Boolean =
+        wantsLossless || format.isLossless != true
 
     /**
      * Whether a lossy [candidate] is worth keeping as a file over whatever

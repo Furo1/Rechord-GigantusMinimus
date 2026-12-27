@@ -2192,4 +2192,14 @@
     <string name="batch_tags_saved_files">อัปเดตแท็กสำหรับ %1$d เพลงแล้ว</string>
     <string name="batch_tags_saved_app_only">บันทึกแท็กเฉพาะในแอปสำหรับ %1$d เพลงแล้ว</string>
     <string name="batch_tags_saved_mixed">อัปเดต %1$d ไฟล์แล้ว (%2$d บันทึกเฉพาะในแอป)</string>
+    <string name="move_to_top">ย้ายไปด้านบนสุด</string>
+    <string name="playlist_quick_action">เพลย์ลิสต์</string>
+    <string name="dont_recommend_artist">ไม่แนะนำศิลปินนี้</string>
+    <string name="recommend_artist_again">แนะนำศิลปินนี้อีกครั้ง</string>
+    <string name="blocked_artists">ศิลปินที่บล็อกไว้</string>
+    <string name="blocked_artists_subtitle">ไม่รวมในการเล่นอัตโนมัติ วิทยุ และคำแนะนำหน้าแรก</string>
+    <string name="blocked_artists_empty">ยังไม่มีศิลปินที่บล็อก</string>
+    <string name="unblock">เลิกบล็อก</string>
+    <string name="artist_blocked_toast">จะไม่แนะนำ %1$s</string>
+    <string name="artist_unblocked_toast">กลับมาแนะนำ %1$s แล้ว</string>
 </resources>
