@@ -281,15 +281,16 @@ internal class DirectAudioTrackTransport private constructor(
             if (cachedWiredDepth) FailureKind.IO else FailureKind.FORMAT_REJECTED
 
         /**
-         * If `setPreferredDevice` was refused under `DirectRouting.REQUESTED`, or if the
-         * track was opened on USB (where route handoff / attach settle can momentarily route
-         * an unpinned or newly attached track to a mixer thread), keep the rejection transient
-         * (`IO`) instead of permanently blacklisting the DAC.
+         * An AudioTrack routed to the Android mixer during a Direct PCM open can happen
+         * transiently during USB attach/handback or internal DAC sample-rate/bit-depth
+         * switches while AudioFlinger tears down the outgoing direct output thread.
+         * Keep mixer downgrades transient (`IO`) so the current open falls through the
+         * ladder without permanently blacklisting the DAC format.
          */
         internal fun mixerDowngradeFailureKind(
-            preferredAccepted: Boolean,
-            usb: Boolean = false,
-        ): FailureKind = if (preferredAccepted && !usb) FailureKind.FORMAT_REJECTED else FailureKind.IO
+            @Suppress("UNUSED_PARAMETER") preferredAccepted: Boolean,
+            @Suppress("UNUSED_PARAMETER") usb: Boolean = false,
+        ): FailureKind = FailureKind.IO
 
         /**
          * Resolves the `(encoding, format)` pair to open for Direct PCM.

@@ -1,6 +1,8 @@
 package com.music.bitchord.playback.audio.bitperfect.route
 
 import com.music.bitchord.data.settings.BitPerfectMode
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectDriver
+import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 
 /**
  * A USB DAC is listed by Android a moment before its outputs are all offered: right after Direct
@@ -47,11 +49,44 @@ internal object AndroidWarmup {
 }
 
 /**
- * Asks again for an exact Direct PCM output that Android answered with its mixer, which it does
- * while the DAC is still held by whatever played last. One per sink; what waiting did not change
- * is remembered in [arrival] for as long as the DAC stays attached.
+ * Rates for which Android kept answering with its mixer however long it was given. A USB DAC
+ * keeps them until it leaves. An internal DAC never leaves, so there [expiresAfterMs] ends them.
  */
-internal class MixerAnswerRetry(private val arrival: UsbArrival) {
+internal class MixerOnlyRates(
+    private val expiresAfterMs: Long? = null,
+    private val clock: () -> Long = { 0L },
+) {
+    private val markedAtMs = HashMap<Int, Long>()
+
+    @Synchronized
+    fun mark(rate: Int) {
+        markedAtMs[rate] = clock()
+    }
+
+    @Synchronized
+    operator fun contains(rate: Int): Boolean {
+        val markedAt = markedAtMs[rate] ?: return false
+        if (expiresAfterMs == null || clock() - markedAt < expiresAfterMs) return true
+        markedAtMs.remove(rate)
+        return false
+    }
+
+    /** Forgets [rate], or every rate once something that decides the answer has changed. */
+    @Synchronized
+    fun clear(rate: Int? = null) {
+        if (rate == null) markedAtMs.clear() else markedAtMs.remove(rate)
+    }
+}
+
+/**
+ * Asks again for an exact Direct PCM output that Android answered with its mixer, which it does
+ * while the DAC is still held by whatever played last. One per sink and kind of DAC; what waiting
+ * did not change is remembered in [mixerOnly].
+ */
+internal class MixerAnswerRetry(private val mixerOnly: MixerOnlyRates) {
+    /** The rate the repeats were spent on: a stream waits for one rate, not for its whole ladder. */
+    private var waitedRate: Int? = null
+
     /** Repeats asked for since the last answer. */
     @Volatile
     var attempts = 0
@@ -70,14 +105,16 @@ internal class MixerAnswerRetry(private val arrival: UsbArrival) {
      */
     fun next(rate: Int, sinceChangeMs: Long?, rateListed: Boolean): Long? {
         exhausted = false
-        if (!rateListed || arrival.isMixerOnly(rate)) return null
+        if (!rateListed || rate in mixerOnly) return null
+        if (attempts > 0 && rate != waitedRate) return null
         if (attempts == 0 && (sinceChangeMs == null || sinceChangeMs !in 0..AndroidWarmup.WINDOW_MS)) return null
         val delay = AndroidWarmup.mixerRetryDelayMs(attempts)
         if (delay == null) {
             exhausted = true
-            arrival.markMixerOnly(rate)
+            mixerOnly.mark(rate)
             return null
         }
+        waitedRate = rate
         attempts++
         return delay
     }
@@ -85,14 +122,30 @@ internal class MixerAnswerRetry(private val arrival: UsbArrival) {
     /** Direct PCM opened exactly at [rate]. True when it took a repeat to get there. */
     fun opened(rate: Int): Boolean {
         // Another depth can open where this one only ever got the mixer: that is no reason to wait again.
-        if (exhausted) return false
-        arrival.clearMixerOnly(rate)
-        return attempts > 0
+        if (rate == waitedRate && rate in mixerOnly) return false
+        mixerOnly.clear(rate)
+        return attempts > 0 && rate == waitedRate
     }
 
     fun reset() {
         attempts = 0
         exhausted = false
+        waitedRate = null
+    }
+
+    companion object {
+        /**
+         * Whether a failed open is Android's mixer standing in for an exact output it does offer,
+         * on an internal DAC ([wired]) or on a USB DAC that is still attached.
+         */
+        fun mayRepeat(
+            driver: BitPerfectDriver,
+            wired: Boolean,
+            code: String?,
+            awaitsHandback: Boolean,
+            usbAttached: Boolean,
+        ): Boolean = !awaitsHandback && driver == BitPerfectDriver.DIRECT_PCM &&
+            code == BitPerfectOutput.DIRECT_ROUTED_TO_MIXER && (wired || usbAttached)
     }
 }
 
@@ -105,8 +158,8 @@ internal class UsbArrival {
     private var last: Int? = null
     private var unsupportedDeviceId: Int? = null
 
-    /** Rates for which Android kept answering with its mixer however long it was given. */
-    private val mixerOnlyRates = HashSet<Int>()
+    /** What waiting for an exact output did not change on this attachment. */
+    val mixerOnly = MixerOnlyRates()
 
     @Volatile
     var seenAtMs: Long? = null
@@ -117,7 +170,7 @@ internal class UsbArrival {
         if (synced && deviceId != last) {
             seenAtMs = if (deviceId != null) nowMs else null
             unsupportedDeviceId = null
-            mixerOnlyRates.clear()
+            mixerOnly.clear()
         }
         last = deviceId
         synced = true
@@ -135,21 +188,7 @@ internal class UsbArrival {
         seenAtMs = null
         if (last == deviceId) last = null
         if (unsupportedDeviceId == deviceId) unsupportedDeviceId = null
-        mixerOnlyRates.clear()
-    }
-
-    @Synchronized
-    fun markMixerOnly(rate: Int) {
-        mixerOnlyRates += rate
-    }
-
-    @Synchronized
-    fun isMixerOnly(rate: Int): Boolean = rate in mixerOnlyRates
-
-    /** Forgets [rate], or every rate once something that decides the answer has changed. */
-    @Synchronized
-    fun clearMixerOnly(rate: Int? = null) {
-        if (rate == null) mixerOnlyRates.clear() else mixerOnlyRates -= rate
+        mixerOnly.clear()
     }
 
     /** Records that Android listed [deviceId] with zero bit-perfect mixer and Direct PCM support. */

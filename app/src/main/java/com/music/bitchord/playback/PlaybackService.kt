@@ -118,6 +118,7 @@ import com.music.bitchord.playback.audio.SessionDsp
 import com.music.bitchord.playback.session.AudioEffectSessionAdvertiser
 import com.music.bitchord.playback.resolve.PlaybackStreamResolver
 import com.music.bitchord.playback.diagnostics.NerdStatsPublisher
+import com.music.bitchord.playback.diagnostics.PlaybackDiagnostics
 import com.music.bitchord.playback.diagnostics.PlaybackMemoryReport
 import com.music.bitchord.playback.cache.ReadAheadController
 import com.music.bitchord.playback.progress.ProgressReporter
@@ -219,6 +220,8 @@ class PlaybackService : MediaLibraryService() {
     private fun memoryUnderPressure(): Boolean = memoryBudget.isUnderPressure(usedHeapBytes())
 
     private val memoryReport by lazy { PlaybackMemoryReport(scope, { trackAnalyzer.loadedModels }) }
+
+    private val diagnostics by lazy { PlaybackDiagnostics(this, scope) }
 
     private fun recordPlaybackMemory(reason: String) {
         val active = bufferControls[player]?.allocatedBytes ?: 0
@@ -1614,6 +1617,7 @@ class PlaybackService : MediaLibraryService() {
             .setSessionActivity(sessionActivity())
             .setSessionExtras(transportSlotReservations())
             .build()
+        sessionFacade?.let(diagnostics::start)
         buttons.refreshCustomLayouts()
 
         // Restore the last queue off the main thread, then attach Cast once
@@ -2362,6 +2366,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         if (!playerRebuilder.isBusy) player?.let { queue.saveQueueSnapshotImmediately(it) }
         super.onTaskRemoved(rootIntent)
+        com.music.bitchord.data.AppDiagnostics.recordPlayback("app swiped away", urgent = true)
         if (AppSettings.stopOnTaskRemoved.value) {
             crossfade?.cancelAutoMixVisual()
             // A receiver left playing with nothing on the phone to drive it
@@ -2401,6 +2406,7 @@ class PlaybackService : MediaLibraryService() {
         CastController.detach(castPlayback)
         castPlayback.release()
         effectSession.close()
+        diagnostics.stop()
         bluetoothTracker.stop()
         outputTriggers.close()
         outputRouter.useSystemOutput = false

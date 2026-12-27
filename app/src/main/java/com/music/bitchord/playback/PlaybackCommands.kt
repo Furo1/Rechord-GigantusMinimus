@@ -78,6 +78,9 @@ const val EXTRA_QUEUE_MOVE_ENTRY = "bitchord.queueMove.entry"
 
 const val EXTRA_QUEUE_MOVE_MEDIA = "bitchord.queueMove.media"
 
+/** Optional override for [ACTION_QUEUE_MOVE_TO_USER]; when absent, falls back to swipeToPlayNext. */
+const val EXTRA_QUEUE_MOVE_PLAY_NEXT = "bitchord.queueMove.playNext"
+
 /**
  * Play a history row again from the queue screen, keeping later history as
  * history. Takes the same index/entry/media extras as [ACTION_QUEUE_MOVE_TO_USER].

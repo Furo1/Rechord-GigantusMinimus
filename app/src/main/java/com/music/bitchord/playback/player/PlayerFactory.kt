@@ -34,6 +34,7 @@ import com.music.bitchord.playback.audio.SessionDsp
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectAudioSink
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectRoutingSink
+import com.music.bitchord.playback.diagnostics.PlaybackTimeline
 import com.music.bitchord.playback.output.OutputRouter
 import com.music.bitchord.playback.render.FfmpegFallbackRenderersFactory
 import kotlinx.coroutines.flow.first
@@ -91,6 +92,7 @@ internal class PlayerFactory(host: PlayerFactoryHost) : PlayerFactoryHost by hos
             .build().also {
                 bufferControls[it] = loadControl
                 bitPerfectPlayerTokens[it] = playerToken
+                it.addAnalyticsListener(PlaybackTimeline.shared.listenTo(it))
             }
     }
 

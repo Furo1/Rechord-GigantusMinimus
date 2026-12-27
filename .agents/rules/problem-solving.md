@@ -47,7 +47,7 @@ Your decision:    choices only the user can make, or none
 - **Trace every caller and sibling** of what you change: sibling screens and providers, `:tv`, retry and offline paths, saved settings from older versions.
 - **Give exact edits** (`file:line`, functions, tests), split into parts that can each be reverted alone.
 - **List what is left out and why.** Separate bugs from changes of behaviour; the second kind needs the user's decision.
-- **Do not widen the scope.** Report other problems you notice instead of fixing them.
+- **Do not widen the scope.** Report other problems you notice instead of fixing them. For design problems, use "When the design is the problem".
 
 ## 3. Code the smallest correct change
 
@@ -65,6 +65,28 @@ Your decision:    choices only the user can make, or none
 - Treat review findings as claims: confirm each in the code, fix the real ones, and explain the ones you reject.
 - If a fix does not work, go back to step 1. Do not stack a second guess on the first; remove what did not help.
 - Report plainly: what was fixed, what was checked, and what was **not verified on real hardware**.
+
+## When the design is the problem
+
+Applies to whichever model leads or reviews. If you judge that a re-architecture is needed, say so and explain why. Name the sign that applies and the evidence for it; if you cannot, do not recommend it. Typical signs:
+
+- The same kind of problem keeps coming back after being fixed.
+- More than one place owns or decides the same thing.
+- A simple change needs special cases, copied rules or edits in many places.
+- The code is hard to test, or hard to change without breaking something else.
+- The current structure cannot support what the user is asking for.
+
+Recommend it separately from the current task:
+
+```
+Problem:    what the design causes, with evidence
+Proposal:   the new structure, in small steps that can each be reverted
+Benefit:    what it prevents or makes possible
+Cost/risk:  how much changes, what could break, how it is tested
+If not now: what happens if we leave it
+```
+
+Finish the current task with the smallest safe fix where one exists. If none does, say so before coding. Never start a re-architecture without the user's approval. "Looks cleaner" is not a reason. If it is not needed, do not mention it.
 
 ## When reviewing
 

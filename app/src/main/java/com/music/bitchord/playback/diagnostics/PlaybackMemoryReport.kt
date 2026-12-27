@@ -30,7 +30,7 @@ internal class PlaybackMemoryReport(
         output: String,
     ) {
         val native = Debug.getNativeHeapAllocatedSize()
-        AppDiagnostics.record(
+        AppDiagnostics.recordMemory(
             "Playback memory ($reason): heap $usedHeapBytes/$maxHeapBytes B, " +
                 "artwork cache $artworkBytes B, native $native B, " +
                 "active ${buffers.active} B, standby ${buffers.standby} B, quality ${buffers.quality} B, $output",
@@ -40,7 +40,7 @@ internal class PlaybackMemoryReport(
         scope.launch(Dispatchers.IO) {
             val info = Debug.MemoryInfo()
             Debug.getMemoryInfo(info)
-            AppDiagnostics.record(detailLine(native, loadedModels()) { info.getMemoryStat(it) })
+            AppDiagnostics.recordMemory(detailLine(native, loadedModels()) { info.getMemoryStat(it) })
         }
     }
 

@@ -3522,6 +3522,94 @@ private fun String.stripParens(): String = replace("(", "").replace(")", "").tri
 /** The strip's fixed line box — about what Latin type at 16sp makes of itself. */
 private val STRIP_LINE_HEIGHT = 20.sp
 
+private const val STRIP_SPLIT_FALLBACK_DURATION_MS = 4_000L
+
+/**
+ * Splits an overflowing single-line strip lyric into sequential [LyricLine] chunks
+ * using the visual line-wrap [ranges] computed by [TextMeasurer], so each part
+ * flips smoothly like a new lyric line on beat without truncating or changing height.
+ */
+internal fun splitLyricLineByCharRanges(
+    line: LyricLine,
+    lineEndMs: Long?,
+    ranges: List<IntRange>,
+): List<LyricLine> {
+    if (line.isGap || ranges.size <= 1) return listOf(line)
+    val len = line.text.length
+    data class Slice(val range: IntRange, val text: String)
+    val slices = ranges.mapNotNull { raw ->
+        val start = raw.first.coerceIn(0, len)
+        val endExclusive = (raw.last + 1).coerceIn(start, len)
+        val trimmed = line.text.substring(start, endExclusive).trim()
+        if (trimmed.isEmpty()) null else Slice(start until endExclusive, trimmed)
+    }
+    if (slices.size <= 1) return listOf(line)
+
+    val resolvedEndMs = (line.words.lastOrNull()?.endMs ?: line.sungUntilMs ?: lineEndMs)
+        ?.takeIf { it > line.timeMs }
+        ?: (line.timeMs + STRIP_SPLIT_FALLBACK_DURATION_MS)
+    val totalDurationMs = (resolvedEndMs - line.timeMs).coerceAtLeast(1L)
+    val weights = slices.map { s -> s.text.count { !it.isWhitespace() }.coerceAtLeast(1) }
+    val totalWeight = weights.sum().coerceAtLeast(1)
+
+    val rawSpans = if (line.isWordSynced && line.timingSource == null) line.wordSpans else emptyList()
+    // If any word straddles a visual wrap boundary (e.g. a spaceless CJK word or
+    // single word wider than the strip), fall back to proportional line-synced
+    // timing so no chunk holds a word longer than its own text.
+    val useWordTiming = rawSpans.isNotEmpty() && rawSpans.all { span ->
+        slices.any { s -> span.first >= s.range.first && span.last <= s.range.last }
+    }
+    val spans = if (useWordTiming) rawSpans else emptyList()
+
+    val result = ArrayList<LyricLine>(slices.size)
+    var weightBefore = 0
+    var prevTimeMs = Long.MIN_VALUE
+    for (i in slices.indices) {
+        val slice = slices[i]
+        val proportionalStart = if (i == 0) {
+            line.timeMs
+        } else {
+            line.timeMs + (totalDurationMs * weightBefore / totalWeight)
+        }
+        val proportionalEnd = if (i == slices.lastIndex) {
+            resolvedEndMs
+        } else {
+            line.timeMs + (totalDurationMs * (weightBefore + weights[i]) / totalWeight)
+        }
+        weightBefore += weights[i]
+
+        val chunkWords = if (useWordTiming) {
+            line.words.filterIndexed { wordIdx, _ ->
+                val wordStart = spans[wordIdx].first
+                wordStart in slice.range
+            }
+        } else {
+            emptyList()
+        }
+        val rawStart = when {
+            i == 0 -> line.timeMs
+            chunkWords.isNotEmpty() -> chunkWords.first().startMs
+            else -> proportionalStart
+        }
+        val chunkTimeMs = if (i == 0) rawStart else maxOf(rawStart, prevTimeMs + 1L)
+        prevTimeMs = chunkTimeMs
+
+        val chunkSungUntil = when {
+            chunkWords.isNotEmpty() -> chunkWords.last().endMs
+            line.sungUntilMs != null -> maxOf(proportionalEnd, chunkTimeMs + 1L)
+            else -> null
+        }
+        result += LyricLine(
+            timeMs = chunkTimeMs,
+            text = slice.text,
+            words = chunkWords,
+            sungUntilMs = chunkSungUntil,
+            alignment = line.alignment,
+        )
+    }
+    return result
+}
+
 /** The single lyric line above the player controls. */
 @Composable
 private fun CurrentLyricLine(
@@ -3582,78 +3670,116 @@ private fun CurrentLyricLine(
         return
     }
 
-    val hasWordTiming = remember(lines) { lines.any { it.isWordSynced || it.sungUntilMs != null } }
-    val isGapNow by remember(lines, playhead) {
-        derivedStateOf {
-            val idx = lines.indexOfLast { it.timeMs <= playhead.positionMs }
-            val line = lines.getOrNull(idx)
-            line == null || line.isGap
-        }
-    }
-    val clockActive = hasWordTiming || isGapNow
-    val clock = rememberLyricClock(trackKey, playhead, isPlaying, active = clockActive)
-
-    val index by remember(lines, clock, playhead, clockActive) {
-        derivedStateOf {
-            val nowMs = if (clockActive) clock.longValue else playhead.positionMs
-            lines.indexOfLast { it.timeMs <= nowMs }
-        }
-    }
-    val current = lines.getOrNull(index)
-    // Before the first line, and through instrumental breaks, show the progressive 3-dot cue.
-    val instrumental = current == null || current.isGap
-    val gapStartMs = current?.timeMs ?: 0L
-    val gapUntilMs = remember(lines, index, instrumental, gapStartMs) {
-        if (!instrumental) {
-            gapStartMs + 1L
-        } else {
-            val searchFrom = (index + 1).coerceAtLeast(0)
-            var nextSung: Long? = null
-            for (i in searchFrom until lines.size) {
-                if (!lines[i].isGap) {
-                    nextSung = lines[i].timeMs
-                    break
-                }
-            }
-            nextSung ?: lines.getOrNull(searchFrom)?.timeMs ?: (gapStartMs + 4_000L)
-        }
-    }
-    val currentGapStart by rememberUpdatedState(gapStartMs)
-    val currentGapUntil by rememberUpdatedState(gapUntilMs)
-    val currentInstrumental by rememberUpdatedState(instrumental)
-    val instrumentalLabel = stringResource(Res.string.instrumental)
-    val text = if (instrumental) "" else current.text
-
-    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val lyricsBlur by PlayerSettings.lyricsBlur.collectAsStateWithLifecycle()
-    val stripSpec = lyricsStyleVisualSpec(
-        style = lyricsStyle,
-        subtle = true,
-        effects = !reduceAnimation,
-        blur = !lessBlur && renderEffectBlurSupported,
-        legacyBlurGlow = lyricsBlur,
-    )
-    val glow by animateFloatAsState(
-        targetValue = stripSpec.heldGlowAlpha,
-        animationSpec = tween(durationMillis = 420),
-        label = "stripLyricGlow",
-    )
-    val continuousGlow by animateFloatAsState(
-        targetValue = stripSpec.continuousGlowAlpha,
-        animationSpec = tween(durationMillis = 360),
-        label = "stripLyricContinuousGlow",
-    )
-
-    val ambientRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val stripRtl = if (instrumental) ambientRtl else isRtl(text)
-    val stripHeight = with(LocalDensity.current) { STRIP_LINE_HEIGHT.toDp() }
-    val accent = LocalPlayerAccent.current
-
-    CompositionLocalProvider(LocalLayoutDirection provides if (stripRtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-    Box(
+    BoxWithConstraints(
         modifier = modifier,
         contentAlignment = Alignment.CenterStart,
     ) {
+        val density = LocalDensity.current
+        val textMeasurer = rememberTextMeasurer()
+        val chevronReservePx = with(density) { (6.dp + 14.dp).roundToPx() }
+        val availableTextWidthPx = (constraints.maxWidth - chevronReservePx).coerceAtLeast(1)
+        val stripLines = remember(lines, availableTextWidthPx, stripStyle, textMeasurer) {
+            if (availableTextWidthPx <= 1) {
+                lines
+            } else {
+                buildList(lines.size) {
+                    for (i in lines.indices) {
+                        val line = lines[i]
+                        if (line.isGap) {
+                            add(line)
+                            continue
+                        }
+                        val styleForLine = voiceStyle(stripStyle, line.text, alignEnd = false, laneLocked = false)
+                        val measured = textMeasurer.measure(
+                            text = line.text,
+                            style = styleForLine,
+                            constraints = Constraints(maxWidth = availableTextWidthPx),
+                        )
+                        if (measured.lineCount <= 1) {
+                            add(line)
+                        } else {
+                            val ranges = (0 until measured.lineCount).map { lineIdx ->
+                                measured.getLineStart(lineIdx) until measured.getLineEnd(lineIdx, visibleEnd = true)
+                            }
+                            addAll(splitLyricLineByCharRanges(line, lines.getOrNull(i + 1)?.timeMs, ranges))
+                        }
+                    }
+                }
+            }
+        }
+        val hasSplitLines = stripLines.size > lines.size
+        val hasWordTiming = remember(stripLines) { stripLines.any { it.isWordSynced || it.sungUntilMs != null } }
+        val isGapNow by remember(stripLines, playhead) {
+            derivedStateOf {
+                val idx = stripLines.indexOfLast { it.timeMs <= playhead.positionMs }
+                val line = stripLines.getOrNull(idx)
+                line == null || line.isGap
+            }
+        }
+        val clockActive = hasWordTiming || isGapNow || hasSplitLines
+        val clock = rememberLyricClock(trackKey, playhead, isPlaying, active = clockActive)
+
+        val index by remember(stripLines, clock, playhead, clockActive) {
+            derivedStateOf {
+                val nowMs = if (clockActive) clock.longValue else playhead.positionMs
+                stripLines.indexOfLast { it.timeMs <= nowMs }
+            }
+        }
+        val current = stripLines.getOrNull(index)
+        // Before the first line, and through instrumental breaks, show the progressive 3-dot cue.
+        val instrumental = current == null || current.isGap
+        val gapStartMs = current?.timeMs ?: 0L
+        val gapUntilMs = remember(stripLines, index, instrumental, gapStartMs) {
+            if (!instrumental) {
+                gapStartMs + 1L
+            } else {
+                val searchFrom = (index + 1).coerceAtLeast(0)
+                var nextSung: Long? = null
+                for (i in searchFrom until stripLines.size) {
+                    if (!stripLines[i].isGap) {
+                        nextSung = stripLines[i].timeMs
+                        break
+                    }
+                }
+                nextSung ?: stripLines.getOrNull(searchFrom)?.timeMs ?: (gapStartMs + 4_000L)
+            }
+        }
+        val currentGapStart by rememberUpdatedState(gapStartMs)
+        val currentGapUntil by rememberUpdatedState(gapUntilMs)
+        val currentInstrumental by rememberUpdatedState(instrumental)
+        val instrumentalLabel = stringResource(Res.string.instrumental)
+        val text = if (instrumental) "" else current.text
+
+        val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+        val lyricsBlur by PlayerSettings.lyricsBlur.collectAsStateWithLifecycle()
+        val stripSpec = lyricsStyleVisualSpec(
+            style = lyricsStyle,
+            subtle = true,
+            effects = !reduceAnimation,
+            blur = !lessBlur && renderEffectBlurSupported,
+            legacyBlurGlow = lyricsBlur,
+        )
+        val glow by animateFloatAsState(
+            targetValue = stripSpec.heldGlowAlpha,
+            animationSpec = tween(durationMillis = 420),
+            label = "stripLyricGlow",
+        )
+        val continuousGlow by animateFloatAsState(
+            targetValue = stripSpec.continuousGlowAlpha,
+            animationSpec = tween(durationMillis = 360),
+            label = "stripLyricContinuousGlow",
+        )
+
+        val ambientRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        val stripRtl = if (instrumental) ambientRtl else isRtl(text)
+        val stripHeight = with(density) { STRIP_LINE_HEIGHT.toDp() }
+        val accent = LocalPlayerAccent.current
+
+        CompositionLocalProvider(LocalLayoutDirection provides if (stripRtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.CenterStart,
+        ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Start,
@@ -3773,6 +3899,7 @@ private fun CurrentLyricLine(
     }
     }
     }
+    }
 }
 
 /**
@@ -3796,6 +3923,11 @@ private fun LyricsUnavailableLine(trackKey: Any, modifier: Modifier = Modifier) 
         text = stringResource(Res.string.lyrics_not_available),
         style = MaterialTheme.typography.titleMedium.copy(
             shadow = Shadow(Color.Black.copy(alpha = 0.40f), Offset(0f, 1f), 5f),
+            lineHeight = STRIP_LINE_HEIGHT,
+            lineHeightStyle = LineHeightStyle(
+                alignment = LineHeightStyle.Alignment.Center,
+                trim = LineHeightStyle.Trim.None,
+            ),
         ),
         color = LocalPlayerAccent.current,
         maxLines = 1,
