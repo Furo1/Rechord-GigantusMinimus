@@ -231,7 +231,11 @@ fun SongActionsMenu(
     var showingSongInfo by remember(song.videoId) { mutableStateOf(false) }
     var pickingSleepTimer by remember { mutableStateOf(false) }
     // A menu has no pages to swap, so Song Info opens as a dialog.
-    if (showingSongInfo) SongInfoDialog(song = song, onCopyLog = onCopyLog) { showingSongInfo = false }
+    if (showingSongInfo) SongInfoDialog(
+        song = song,
+        onRemoveFromCache = onRemoveFromCache,
+        onCopyLog = onCopyLog,
+    ) { showingSongInfo = false }
     // Neutral rather than the sleeve's colours: the panel floats over the page
     // or the player, and an accent pitched against the artwork's tint is not
     // guaranteed to read against the panel.
@@ -460,13 +464,15 @@ fun SongActionsMenu(
             )
         }
         DownloadRow(song, palette, isOffline, onDownload)
-        onRemoveFromCache?.let {
-            ActionRow(
-                icon = SfIcons.Trash,
-                label = stringResource(R.string.remove_from_cache),
-                accent = palette.accent,
-                onClick = it,
-            )
+        if (!fromNowPlaying) {
+            onRemoveFromCache?.let {
+                ActionRow(
+                    icon = SfIcons.Trash,
+                    label = stringResource(R.string.remove_from_cache),
+                    accent = palette.accent,
+                    onClick = it,
+                )
+            }
         }
         WebDavUploadRow(song, palette, isOffline, onUploadToWebDav)
         onRemoveFromHistory?.let {

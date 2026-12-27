@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 @Composable
 internal fun SongInfoDialog(
     song: Song,
+    onRemoveFromCache: (() -> Unit)? = null,
     onCopyLog: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
@@ -68,7 +69,8 @@ internal fun SongInfoDialog(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .width(ALERT_WIDTH)
                 .clip(RoundedCornerShape(ALERT_CORNER))
-                .background(MaterialTheme.colorScheme.surface),
+                .background(MaterialTheme.colorScheme.surface)
+                .verticalScroll(rememberScrollState()),
         ) {
             Column(
                 Modifier
@@ -158,6 +160,17 @@ internal fun SongInfoDialog(
             AlertRule()
             if (info?.failed == true) {
                 AlertAction(label = stringResource(R.string.song_info_retry), emphasised = false, onClick = { retry++ })
+                AlertRule()
+            }
+            if (onRemoveFromCache != null) {
+                AlertAction(
+                    label = stringResource(R.string.remove_from_cache),
+                    emphasised = false,
+                    onClick = {
+                        onRemoveFromCache()
+                        onDismiss()
+                    },
+                )
                 AlertRule()
             }
             if (onCopyLog != null) {
