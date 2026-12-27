@@ -13,6 +13,7 @@ import com.music.bitchord.playback.audio.bitperfect.route.AndroidUsbSnapshot
 import com.music.bitchord.playback.audio.bitperfect.route.AndroidWarmup
 import com.music.bitchord.playback.audio.bitperfect.route.DeviceSnapshot
 import com.music.bitchord.playback.audio.bitperfect.route.MixerAnswerRetry
+import com.music.bitchord.playback.audio.bitperfect.route.MixerOnlyRates
 import com.music.bitchord.playback.audio.bitperfect.route.OutputRoutePlanner
 import com.music.bitchord.playback.audio.bitperfect.route.OutputSupervisor
 import com.music.bitchord.playback.audio.bitperfect.route.RouteMemory
@@ -21,6 +22,7 @@ import com.music.bitchord.playback.audio.bitperfect.route.SettingsSnapshot
 import com.music.bitchord.playback.audio.bitperfect.route.StreamFormat
 import com.music.bitchord.playback.audio.bitperfect.route.UsbArrival
 import com.music.bitchord.playback.audio.bitperfect.route.UsbDirectSnapshot
+import com.music.bitchord.playback.audio.bitperfect.route.WiredSnapshot
 import com.music.bitchord.playback.audio.bitperfect.usb.DacReturnWindow
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbRetryPolicy
 import java.nio.ByteBuffer
@@ -52,7 +54,18 @@ internal class OutputWorld(var mode: BitPerfectMode, var sdk: Int = 34) : BitPer
     /** The rates Android lists for the DAC; null when it lists none. */
     var ratesListed: Set<Int>? = null
     val arrival = UsbArrival()
-    private val mixerRetry = MixerAnswerRetry(arrival)
+
+    /** The phone's own DAC instead of a USB one; set before anything plays. */
+    var wired = false
+        set(value) {
+            field = value
+            usbPresent = !value
+            androidListed = !value
+        }
+    private val wiredMixerOnly = MixerOnlyRates(RouteMemory.STALL_RETRY_MS) { now }
+    private val usbMixerRetry = MixerAnswerRetry(arrival.mixerOnly)
+    private val wiredMixerRetry = MixerAnswerRetry(wiredMixerOnly)
+    private val mixerRetry get() = if (wired) wiredMixerRetry else usbMixerRetry
     private var ownReleaseAtMs: Long? = null
 
     /** Direct USB dropping off and returning, as [BitPerfectOutput] waits for it. */
@@ -89,6 +102,9 @@ internal class OutputWorld(var mode: BitPerfectMode, var sdk: Int = 34) : BitPer
                     "android:7", mixerExact = androidOffered && mixerOffered,
                     directDepths = if (androidOffered) mapOf(rate to setOf(16, 24, 32)) else emptyMap(),
                 ).takeIf { androidListed },
+                wired = WiredSnapshot(
+                    "wired:jack", aaudioExclusive = false, directDepths = mapOf(rate to setOf(16, 24, 32)),
+                ).takeIf { wired },
             ),
             StreamFormat(rate, channels, bits),
         ),
@@ -209,7 +225,14 @@ internal class OutputWorld(var mode: BitPerfectMode, var sdk: Int = 34) : BitPer
             AndroidWarmup.sinceChange(handback.sinceReleaseMs, attachedAtMs?.let { now - it }),
             ownReleaseAtMs?.let { now - it },
         ).minOrNull()
-        val delay = mixerRetry.next(rate, since, rateListed = ratesListed?.contains(rate) != false)
+        val may = MixerAnswerRetry.mayRepeat(
+            DIRECT_PCM, wired, BitPerfectOutput.DIRECT_ROUTED_TO_MIXER, awaitsHandback = false, usbAttached = usbPresent,
+        )
+        val delay = when {
+            !may -> null
+            wired -> mixerRetry.next(rate, since ?: 0L, rateListed = true)
+            else -> mixerRetry.next(rate, since, rateListed = ratesListed?.contains(rate) != false)
+        }
         if (delay != null) pollAt = now + delay
         throw BitPerfectTransportException(
             BitPerfectOutput.DIRECT_ROUTED_TO_MIXER, kind = FailureKind.IO,
