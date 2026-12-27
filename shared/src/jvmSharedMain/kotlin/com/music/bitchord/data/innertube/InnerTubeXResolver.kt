@@ -237,12 +237,11 @@ object InnerTubeXResolver {
                 .withPremium(premiumHighQuality)
                 .withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
             excludedClients = excludedFor(videoId) + skipClients,
-            audioQuality = when {
-                premiumHighQuality -> AudioQuality.HIGH
-                requireM4a -> AudioQuality.MP4
-                maxKbps <= LOW_KBPS -> AudioQuality.LOW
-                else -> AudioQuality.AUTO
-            },
+            audioQuality = selectAudioQuality(
+                maxKbps = maxKbps,
+                requireM4a = requireM4a,
+                premiumHighQuality = premiumHighQuality,
+            ),
             clientPlaybackNonce = generateClientPlaybackNonce(),
         ) ?: return null
         check(stream.sabrBootstrap == null) { "SABR is not supported by this playback engine" }
@@ -260,6 +259,17 @@ object InnerTubeXResolver {
         if (minted.size >= MAX_REMEMBERED) minted.clear()
         minted[extracted.url] = extracted
         return extracted
+    }
+
+    internal fun selectAudioQuality(
+        maxKbps: Int,
+        requireM4a: Boolean,
+        premiumHighQuality: Boolean,
+    ): AudioQuality = when {
+        requireM4a -> AudioQuality.MP4
+        premiumHighQuality -> AudioQuality.HIGH
+        maxKbps <= LOW_KBPS -> AudioQuality.LOW
+        else -> AudioQuality.AUTO
     }
 
     /** A music video's picture: a video-only stream, and the identity its fetch has to wear. */
