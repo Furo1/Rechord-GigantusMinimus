@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.core.os.bundleOf
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -28,6 +29,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
+import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.NOTIFICATION_ART_PX
 import com.music.bitchord.data.model.PlaybackSourceType
@@ -556,6 +558,7 @@ fun rememberPlayerReads(controller: MediaController?): PlayerReads {
         // main thread, for as long as the queue kept playing.
         var queueChanged = false
         var authoritativeQueueChange = false
+        var lastUnseekableLoggedId: String? = null
 
         fun sync(
             error: String? = null,
@@ -573,6 +576,19 @@ fun rememberPlayerReads(controller: MediaController?): PlayerReads {
             } else if (refreshCurrentQueueItem && item != null) {
                 val index = player.currentMediaItemIndex
                 queueSnapshot = refreshQueueItem(queueSnapshot, index, item.toSong())
+            }
+            if (player.playbackState == Player.STATE_READY && item != null) {
+                val rawDuration = player.duration
+                val seekable = player.isCurrentMediaItemSeekable
+                if ((!seekable || rawDuration == C.TIME_UNSET) && lastUnseekableLoggedId != item.mediaId) {
+                    lastUnseekableLoggedId = item.mediaId
+                    TrackLog.w(
+                        "BitChord",
+                        "unseekable ready media: id=${item.mediaId} durationMs=$rawDuration " +
+                            "seekable=$seekable localUri=${item.toSong().localUri != null}",
+                        about = item.mediaId,
+                    )
+                }
             }
             // Synced here too, so seeking while paused or buffering still moves
             // the scrubber (the poll loop only runs on play).

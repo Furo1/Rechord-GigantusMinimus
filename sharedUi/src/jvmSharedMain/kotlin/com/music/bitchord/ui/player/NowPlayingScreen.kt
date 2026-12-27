@@ -3617,6 +3617,9 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                             } else {
                                 null
                             },
+                            lyricSlotHeight = lyricSlotHeight,
+                            clipLyricSlot = lyricsStyle != LyricsStyle.DEFAULT,
+                            originHeight = portraitOriginHeight.coerceAtLeast(18.dp),
                             scrubber = {
                                 PlayerScrubber(
                                     shown = shown,
@@ -3668,6 +3671,7 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                                     NerdAndAutomixStats(
                                         song = song,
                                         modifier = Modifier.fillMaxWidth(),
+                                        reserveSpace = true,
                                     )
                                 }
                             } else {
@@ -4296,10 +4300,10 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                             // does land on time, and a fast-converging approach rather
                             // than a full-amplitude swing on the passes where it doesn't.
                             val granted = with(density) {
-                                val steppedPx = (controlSpread.toPx() +
-                                    (target.toPx() - controlSpread.toPx()) * 0.4f)
-                                    .roundToInt()
-                                steppedPx.toDp()
+                                stepControlSpreadPx(
+                                    currentPx = controlSpread.toPx().roundToInt(),
+                                    targetPx = target.toPx().roundToInt(),
+                                ).toDp()
                             }
                             if (granted != controlSpread) {
                                 SideEffect {
@@ -5671,6 +5675,19 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
 }
 
 /**
+ * Steps [currentPx] toward [targetPx] in even-pixel increments so splitting
+ * `controlSpread / 2` across the two transport spacers cannot round up by 1px
+ * and trigger a 1–2px layout oscillation loop.
+ */
+internal fun stepControlSpreadPx(currentPx: Int, targetPx: Int): Int {
+    // Round down to an even pixel so granting controlSpread never exceeds available slack.
+    val evenTarget = (targetPx.coerceAtLeast(0) / 2) * 2
+    if (abs(evenTarget - currentPx) <= 2) return evenTarget
+    val stepped = currentPx + (evenTarget - currentPx) * 0.4f
+    return ((stepped.coerceAtLeast(0f)) / 2f).roundToInt() * 2
+}
+
+/**
  * Everything [DefaultDeckCreditsSection] reads, bundled so the deck's content
  * lambda only hands over one reference.
  */
@@ -5722,13 +5739,20 @@ private fun DefaultDeckCreditsSection(call: DefaultDeckCreditsCall) = with(call)
                                 .height(portraitHeaderHeight),
                         )
                         if (!hideSongStatus) {
-                            PlaybackOriginCaption(
-                                text = playbackOriginText(song, playedBy),
-                                onClick = { if (showActions()) openPlaybackOrigin() },
-                                textAlign = TextAlign.Start,
-                                contentPadding = PaddingValues(top = 2.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(portraitOriginHeight),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                PlaybackOriginCaption(
+                                    text = playbackOriginText(song, playedBy),
+                                    onClick = { if (showActions()) openPlaybackOrigin() },
+                                    textAlign = TextAlign.Start,
+                                    contentPadding = PaddingValues(top = 2.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                         }
                     }
                 }
