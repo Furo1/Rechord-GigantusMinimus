@@ -2219,4 +2219,5 @@
     <string name="batch_tags_saved_files">%1$d ट्रैक के टैग अपडेट किए गए</string>
     <string name="batch_tags_saved_app_only">%1$d ट्रैक के टैग केवल ऐप में सहेजे गए</string>
     <string name="batch_tags_saved_mixed">%1$d फ़ाइलें अपडेट हुईं (%2$d केवल ऐप में सहेजी गईं)</string>
+    <string name="move_to_top">शीर्ष पर ले जाएं</string>
 </resources>

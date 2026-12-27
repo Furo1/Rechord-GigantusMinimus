@@ -2277,4 +2277,5 @@
     <string name="batch_tags_saved_files">Zaktualizowano tagi dla %1$d utworów</string>
     <string name="batch_tags_saved_app_only">Zapisano tagi tylko w aplikacji dla %1$d utworów</string>
     <string name="batch_tags_saved_mixed">Zaktualizowano %1$d plików (%2$d tylko w aplikacji)</string>
+    <string name="move_to_top">Przenieś na górę</string>
 </resources>

@@ -23,6 +23,7 @@ import com.music.bitchord.playback.EXTRA_QUEUE_CLEAR_TIER
 import com.music.bitchord.playback.EXTRA_QUEUE_MOVE_ENTRY
 import com.music.bitchord.playback.EXTRA_QUEUE_MOVE_INDEX
 import com.music.bitchord.playback.EXTRA_QUEUE_MOVE_MEDIA
+import com.music.bitchord.playback.EXTRA_QUEUE_MOVE_PLAY_NEXT
 import com.music.bitchord.playback.EXTRA_QUEUE_REFRESH_ENTRY_ID
 import com.music.bitchord.playback.EXTRA_QUEUE_REFRESH_MEDIA_ID
 import com.music.bitchord.playback.EXTRA_QUEUE_REFRESH_REVISION
@@ -479,6 +480,12 @@ internal suspend fun SessionQueue.replayFromHistory(args: Bundle): Boolean {
     return true
 }
 
+internal fun resolveQueueMovePlayNext(
+    hasExplicitFlag: Boolean,
+    explicitPlayNext: Boolean,
+    swipeToPlayNextSetting: Boolean,
+): Boolean = if (hasExplicitFlag) explicitPlayNext else swipeToPlayNextSetting
+
 internal suspend fun SessionQueue.moveQueueEntryToUser(args: Bundle): Boolean {
     if (ListenTogether.state.value.controlsLocked) return false
     val before = mediaSession?.player ?: return false
@@ -509,11 +516,15 @@ internal suspend fun SessionQueue.moveQueueEntryToUser(args: Bundle): Boolean {
         (from < activePlayer.currentMediaItemIndex) != wasHistory
     ) return false
     val item = activePlayer.getMediaItemAt(from)
-    val swipePlayNext = AppSettings.swipeToPlayNext.value
+    val movePlayNext = resolveQueueMovePlayNext(
+        hasExplicitFlag = args.containsKey(EXTRA_QUEUE_MOVE_PLAY_NEXT),
+        explicitPlayNext = args.getBoolean(EXTRA_QUEUE_MOVE_PLAY_NEXT, false),
+        swipeToPlayNextSetting = AppSettings.swipeToPlayNext.value,
+    )
     val targetTier = QueueTier.USER_QUEUE
     val insertion = QueueCoordinator.findUserQueueInsertionIndex(
         player = activePlayer,
-        isNext = swipePlayNext,
+        isNext = movePlayNext,
     )
     val target = if (from < insertion) insertion - 1 else insertion
     if (item.queueTier == targetTier && from == target) return false

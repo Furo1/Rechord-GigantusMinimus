@@ -2191,4 +2191,5 @@
     <string name="batch_tags_saved_files">Etiquetas actualizadas para %1$d pistas</string>
     <string name="batch_tags_saved_app_only">Etiquetas guardadas solo en la app para %1$d pistas</string>
     <string name="batch_tags_saved_mixed">%1$d archivos actualizados (%2$d guardados solo en la app)</string>
+    <string name="move_to_top">Mover al principio</string>
 </resources>

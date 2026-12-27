@@ -2187,4 +2187,5 @@
     <string name="batch_tags_saved_files">%1$d曲のタグを更新しました</string>
     <string name="batch_tags_saved_app_only">%1$d曲のタグをアプリ内のみに保存しました</string>
     <string name="batch_tags_saved_mixed">%1$d件のファイルを更新しました（%2$d件はアプリ内のみ）</string>
+    <string name="move_to_top">先頭に移動</string>
 </resources>

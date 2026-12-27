@@ -2126,4 +2126,5 @@
     <string name="batch_tags_saved_files">Đã cập nhật thẻ cho %1$d bài hát</string>
     <string name="batch_tags_saved_app_only">Đã lưu thẻ chỉ trong ứng dụng cho %1$d bài hát</string>
     <string name="batch_tags_saved_mixed">Đã cập nhật %1$d tệp (%2$d chỉ lưu trong ứng dụng)</string>
+    <string name="move_to_top">Chuyển lên đầu</string>
 </resources>

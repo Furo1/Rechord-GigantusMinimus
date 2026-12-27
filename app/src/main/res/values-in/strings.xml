@@ -2186,4 +2186,5 @@
     <string name="batch_tags_saved_files">Tag diperbarui untuk %1$d lagu</string>
     <string name="batch_tags_saved_app_only">Tag khusus aplikasi disimpan untuk %1$d lagu</string>
     <string name="batch_tags_saved_mixed">%1$d file diperbarui (%2$d disimpan khusus aplikasi)</string>
+    <string name="move_to_top">Move to top</string>
 </resources>

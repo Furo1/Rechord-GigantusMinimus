@@ -2104,4 +2104,5 @@
     <string name="sort_release_date">Release date</string>
     <string name="sort_release_date_newest">Release date (newest)</string>
     <string name="sort_release_date_oldest">Release date (oldest)</string>
+    <string name="move_to_top">Move to top</string>
 </resources>

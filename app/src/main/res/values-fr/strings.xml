@@ -2220,4 +2220,5 @@
     <string name="batch_tags_saved_files">Tags mis à jour pour %1$d titres</string>
     <string name="batch_tags_saved_app_only">Tags enregistrés dans l\'app uniquement pour %1$d titres</string>
     <string name="batch_tags_saved_mixed">%1$d fichiers mis à jour (%2$d dans l\'app uniquement)</string>
+    <string name="move_to_top">Déplacer en haut</string>
 </resources>

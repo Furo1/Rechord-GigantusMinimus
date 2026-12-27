@@ -2181,4 +2181,5 @@
     <string name="batch_tags_saved_files">已更新 %1$d 首曲目的標籤</string>
     <string name="batch_tags_saved_app_only">已為 %1$d 首曲目僅在應用程式內儲存標籤</string>
     <string name="batch_tags_saved_mixed">已更新 %1$d 個檔案（%2$d 個僅在應用程式內儲存）</string>
+    <string name="move_to_top">Move to top</string>
 </resources>

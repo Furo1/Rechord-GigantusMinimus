@@ -2219,4 +2219,5 @@
     <string name="batch_tags_saved_files">Tags für %1$d Titel aktualisiert</string>
     <string name="batch_tags_saved_app_only">App-interne Tags für %1$d Titel gespeichert</string>
     <string name="batch_tags_saved_mixed">%1$d Dateien aktualisiert (%2$d nur in der App gespeichert)</string>
+    <string name="move_to_top">Ganz nach oben verschieben</string>
 </resources>

@@ -2066,4 +2066,5 @@
     <string name="batch_tags_saved_files">%1$d곡의 태그가 업데이트되었습니다</string>
     <string name="batch_tags_saved_app_only">%1$d곡의 태그가 앱 전용으로 저장되었습니다</string>
     <string name="batch_tags_saved_mixed">%1$d개 파일 업데이트됨 (%2$d개 앱 전용 저장)</string>
+    <string name="move_to_top">맨 위로 이동</string>
 </resources>

@@ -214,6 +214,8 @@ fun SongActionsMenu(
     onOpenSettings: (() -> Unit)? = null,
     /** Queue rows already belong to the queue, so hide its insertion actions. */
     fromQueue: Boolean = false,
+    /** Moves this existing queue row to play next (without duplicating it). */
+    onPlayNextInQueue: (() -> Unit)? = null,
     /** Whether this queue row is currently armed as the stop-after track. */
     isStopAfterTarget: Boolean = false,
     /** Sets or cancels this queue row as the playback stopping point. */
@@ -222,6 +224,8 @@ fun SongActionsMenu(
     onSelectSongs: (() -> Unit)? = null,
     /** Removes this single row from the active queue (with Undo). */
     onRemoveFromQueue: (() -> Unit)? = null,
+    /** False when opened from Now Playing's ••• button (every skin already has a Like button). */
+    showLikeAction: Boolean = true,
     localOnly: Boolean = false,
 ) {
     var showingSongInfo by remember(song.videoId) { mutableStateOf(false) }
@@ -247,8 +251,16 @@ fun SongActionsMenu(
         val canRate = mutationTarget != TrackMutationTarget.NONE
         val shareAction = onShare?.takeIf { song.hasYouTubeIdentity() && song.localUri == null }
 
-        if (fromQueue && (onToggleStopAfterTrack != null || onSelectSongs != null || onRemoveFromQueue != null)) {
+        if (fromQueue && (onPlayNextInQueue != null || onToggleStopAfterTrack != null || onSelectSongs != null || onRemoveFromQueue != null)) {
             if (startsGroup()) IosMenuSeparator()
+            onPlayNextInQueue?.let {
+                ActionRow(
+                    icon = SfIcons.PlayNext,
+                    label = stringResource(R.string.play_next),
+                    accent = palette.accent,
+                    onClick = it,
+                )
+            }
             onToggleStopAfterTrack?.let {
                 ActionRow(
                     icon = SfIcons.SleepTimer,
@@ -309,12 +321,14 @@ fun SongActionsMenu(
 
         // Leads with the actions it is opened for most, as tiles: the rating
         // — kept up after a tap, so the new state shows in place — and Share.
-        if (canRate || shareAction != null) {
+        val showLikeQuickAction = canRate && showLikeAction
+        val showDislikeQuickAction = mutationTarget == TrackMutationTarget.YOUTUBE
+        if (showLikeQuickAction || showDislikeQuickAction || shareAction != null) {
             if (startsGroup()) IosMenuSeparator()
             IosMenuQuickActions {
-                if (canRate) {
+                if (showLikeQuickAction) {
                     IosMenuQuickAction(
-                        icon = if (liked) SfIcons.StarFill else SfIcons.Star,
+                        icon = if (liked) SfIcons.HeartFill else SfIcons.Heart,
                         label = stringResource(R.string.like),
                         tint = if (liked) palette.accent else null,
                         onClick = onToggleLike,
@@ -322,7 +336,7 @@ fun SongActionsMenu(
                 }
                 // No dislike for a device file: there is no recommendation
                 // feed on the device for one to steer.
-                if (mutationTarget == TrackMutationTarget.YOUTUBE) {
+                if (showDislikeQuickAction) {
                     IosMenuQuickAction(
                         icon = if (disliked) BrokenHeart.Fill else BrokenHeart.Outline,
                         label = stringResource(R.string.dislike),

@@ -2158,4 +2158,5 @@
     <string name="batch_tags_saved_files">Tag aggiornati per %1$d brani</string>
     <string name="batch_tags_saved_app_only">Tag salvati solo nell\'app per %1$d brani</string>
     <string name="batch_tags_saved_mixed">%1$d file aggiornati (%2$d salvati solo nell\'app)</string>
+    <string name="move_to_top">Sposta in cima</string>
 </resources>

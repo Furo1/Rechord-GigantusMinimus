@@ -2224,4 +2224,5 @@
     <string name="batch_tags_saved_files">התגיות עודכנו עבור %1$d רצועות</string>
     <string name="batch_tags_saved_app_only">התגיות נשמרו באפליקציה בלבד עבור %1$d רצועות</string>
     <string name="batch_tags_saved_mixed">%1$d קבצים עודכנו (%2$d נשמרו באפליקציה בלבד)</string>
+    <string name="move_to_top">העבר לראש הרשימה</string>
 </resources>

@@ -2176,4 +2176,5 @@
     <string name="batch_tags_saved_files">%1$d parça için etiketler güncellendi</string>
     <string name="batch_tags_saved_app_only">%1$d parça için yalnızca uygulama etiketleri kaydedildi</string>
     <string name="batch_tags_saved_mixed">%1$d dosya güncellendi (%2$d yalnızca uygulamada)</string>
+    <string name="move_to_top">En üste taşı</string>
 </resources>

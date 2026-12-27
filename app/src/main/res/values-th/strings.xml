@@ -2192,4 +2192,5 @@
     <string name="batch_tags_saved_files">อัปเดตแท็กสำหรับ %1$d เพลงแล้ว</string>
     <string name="batch_tags_saved_app_only">บันทึกแท็กเฉพาะในแอปสำหรับ %1$d เพลงแล้ว</string>
     <string name="batch_tags_saved_mixed">อัปเดต %1$d ไฟล์แล้ว (%2$d บันทึกเฉพาะในแอป)</string>
+    <string name="move_to_top">ย้ายไปด้านบนสุด</string>
 </resources>

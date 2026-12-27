@@ -408,16 +408,22 @@ class PlayerReads internal constructor(private val snapshot: State<PlayerState>)
 @Composable
 fun rememberPlayerState(controller: MediaController?): PlayerState = rememberPlayerReads(controller).value
 
-/** A queue-screen swipe moves this occurrence rather than adding a second copy. */
-suspend fun MediaController.moveQueueEntryToUser(index: Int, song: Song): Boolean =
+/** A queue-screen swipe or "Play next" action moves this occurrence rather than adding a second copy. */
+suspend fun MediaController.moveQueueEntryToUser(
+    index: Int,
+    song: Song,
+    playNext: Boolean? = null,
+): Boolean =
     try {
+        val args = bundleOf(
+            EXTRA_QUEUE_MOVE_INDEX to index,
+            EXTRA_QUEUE_MOVE_ENTRY to song.queueEntryId,
+            EXTRA_QUEUE_MOVE_MEDIA to song.videoId,
+        )
+        if (playNext != null) args.putBoolean(EXTRA_QUEUE_MOVE_PLAY_NEXT, playNext)
         sendCustomCommand(
             SessionCommand(ACTION_QUEUE_MOVE_TO_USER, Bundle.EMPTY),
-            bundleOf(
-                EXTRA_QUEUE_MOVE_INDEX to index,
-                EXTRA_QUEUE_MOVE_ENTRY to song.queueEntryId,
-                EXTRA_QUEUE_MOVE_MEDIA to song.videoId,
-            ),
+            args,
         ).await().resultCode == SessionResult.RESULT_SUCCESS
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
         throw cancelled

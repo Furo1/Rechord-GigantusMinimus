@@ -37,6 +37,7 @@ import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.LikeStatus
+import com.music.bitchord.data.model.QueueTier
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.TrackMutationTarget
 import com.music.bitchord.data.model.UiState
@@ -62,6 +63,7 @@ import com.music.bitchord.playback.SessionTasteFeedback
 import com.music.bitchord.playback.SleepTimer
 import com.music.bitchord.playback.VersionDisplayAction
 import com.music.bitchord.playback.hasYouTubeOriginal
+import com.music.bitchord.playback.moveQueueEntryToUser
 import com.music.bitchord.playback.pruneArtistAutoplay
 import com.music.bitchord.playback.removeQueueItemWithUndo
 import com.music.bitchord.playback.revertToOriginal
@@ -92,6 +94,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal fun canMoveQueueEntryToPlayNext(
+    fromQueue: Boolean,
+    controlsLocked: Boolean,
+    menuQueueIndex: Int,
+    currentQueueIndex: Int,
+    songTier: QueueTier,
+): Boolean =
+    fromQueue &&
+        !controlsLocked &&
+        menuQueueIndex >= 0 &&
+        menuQueueIndex != currentQueueIndex &&
+        !(menuQueueIndex == currentQueueIndex + 1 && songTier == QueueTier.USER_QUEUE)
 
 @Composable
 internal fun PageBackdropCaptureEffect(
@@ -212,6 +227,13 @@ internal fun AppSongMenuBody(
         controller = controller,
     )
 
+    val canPlayNextInQueue = canMoveQueueEntryToPlayNext(
+        fromQueue = fromQueue,
+        controlsLocked = controlsLocked,
+        menuQueueIndex = shell.menuQueueIndex,
+        currentQueueIndex = player.queueIndex,
+        songTier = song.queueTier,
+    )
     val canSetStopAfter = fromQueue && !controlsLocked &&
         shell.menuQueueIndex >= 0 && shell.menuQueueIndex >= player.queueIndex
     val isStopAfterTarget = canSetStopAfter && (
@@ -224,6 +246,20 @@ internal fun AppSongMenuBody(
     SongActionsMenu(
         song = song,
         fromQueue = fromQueue,
+        onPlayNextInQueue = if (canPlayNextInQueue) {
+            {
+                val index = shell.menuQueueIndex
+                modals.songActions = null
+                controller?.let { c ->
+                    scope.launch {
+                        if (c.moveQueueEntryToUser(index, song, playNext = true)) {
+                            shell.showQueueNotice(context.getString(R.string.song_will_play_next))
+                        }
+                    }
+                }
+            }
+        } else null,
+        showLikeAction = !(fromPlayer && !fromQueue),
         isStopAfterTarget = isStopAfterTarget,
         onToggleStopAfterTrack = if (canSetStopAfter) {
             {
