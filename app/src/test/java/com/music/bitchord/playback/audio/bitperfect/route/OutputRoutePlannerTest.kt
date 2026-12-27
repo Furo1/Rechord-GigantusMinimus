@@ -513,20 +513,22 @@ class OutputRoutePlannerTest {
         assertEquals(FailureKind.IO, DirectAudioTrackTransport.unresolvedFailureKind(cachedWiredDepth = true))
         assertEquals(FailureKind.FORMAT_REJECTED, DirectAudioTrackTransport.unresolvedFailureKind(cachedWiredDepth = false))
 
-        // Mixer downgrade when setPreferredDevice was refused under REQUESTED must stay transient (IO),
-        // and USB Direct PCM mixer downgrades during attach/handback must also stay transient (IO).
-        assertEquals(FailureKind.FORMAT_REJECTED, DirectAudioTrackTransport.mixerDowngradeFailureKind(preferredAccepted = true))
+        // Mixer downgrade during USB attach/handback OR internal DAC sample-rate/bit-depth
+        // switches must stay transient (IO) so AudioFlinger teardown races never poison the DAC.
+        assertEquals(FailureKind.IO, DirectAudioTrackTransport.mixerDowngradeFailureKind(preferredAccepted = true))
         assertEquals(FailureKind.IO, DirectAudioTrackTransport.mixerDowngradeFailureKind(preferredAccepted = false))
         assertEquals(FailureKind.IO, DirectAudioTrackTransport.mixerDowngradeFailureKind(preferredAccepted = true, usb = true))
         assertEquals(FailureKind.IO, DirectAudioTrackTransport.mixerDowngradeFailureKind(preferredAccepted = false, usb = true))
 
-        // USB Direct PCM and Direct USB failures stay in-process only; wired Direct PCM may still persist.
+        // Direct USB, USB Direct PCM, and internal/wired DAC failures stay in-process only.
         val usbDirectPcm = RouteCandidate(DIRECT_PCM, "android:dac", 44_100, 2, 24, convert = false)
         val usbDirect = RouteCandidate(USB_DIRECT, "usb:dac", 44_100, 2, 24, convert = false)
         val wiredDirectPcm = RouteCandidate(DIRECT_PCM, "wired:dac", 44_100, 2, 24, convert = false)
+        val wiredAaudio = RouteCandidate(AAUDIO_EXCLUSIVE, "wired:dac", 48_000, 2, 16, convert = false)
         assertFalse(BitPerfectOutput.shouldPersistFailure(usbDirectPcm))
         assertFalse(BitPerfectOutput.shouldPersistFailure(usbDirect))
-        assertTrue(BitPerfectOutput.shouldPersistFailure(wiredDirectPcm))
+        assertFalse(BitPerfectOutput.shouldPersistFailure(wiredDirectPcm))
+        assertFalse(BitPerfectOutput.shouldPersistFailure(wiredAaudio))
     }
 
     @Test fun wiredConvertedIsSuppressedOnStalledExactFormatButPreservedOnFormatRejected() {

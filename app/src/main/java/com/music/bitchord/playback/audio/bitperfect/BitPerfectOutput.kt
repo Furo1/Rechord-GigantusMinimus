@@ -3603,11 +3603,13 @@ internal object BitPerfectOutput {
     internal fun shouldPersistFailure(candidate: RouteCandidate): Boolean =
         candidate.driver != BitPerfectDriver.USB_DIRECT &&
             !(candidate.driver == BitPerfectDriver.DIRECT_PCM &&
-                candidate.attachment.startsWith(RouteMemory.ANDROID_ATTACHMENT))
+                candidate.attachment.startsWith(RouteMemory.ANDROID_ATTACHMENT)) &&
+            !candidate.attachment.startsWith(WIRED_ATTACHMENT)
 
     private fun saveLastingFailure(candidate: RouteCandidate, reason: SkipReason) {
-        // Direct USB and USB Direct PCM failures stay in-process (RouteMemory) and are
-        // never saved to disk so attach/handback races, setting changes, or replugs start clean.
+        // Direct USB, USB Direct PCM, and internal/wired DAC failures stay in-process
+        // (RouteMemory) and are never saved to disk so format-change AudioFlinger races,
+        // attach/handback races, setting changes, or replugs never poison a DAC on disk.
         if (!shouldPersistFailure(candidate)) return
         val context = appContextForApprovals ?: return
         val audio = context.getSystemService(AudioManager::class.java)

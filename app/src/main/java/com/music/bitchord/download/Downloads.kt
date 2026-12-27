@@ -336,8 +336,10 @@ object Downloads {
      *   only thing that has to say *why* forty tracks are in the queue.
      */
     fun enqueueBatch(context: Context, songs: List<Song>, from: DownloadTarget?) {
+        if (songs.isEmpty()) return
+        val app = context.applicationContext
         val origin = from?.toOrigin()
-        songs.forEach { enqueue(context, it, from?.title, origin) }
+        enqueueScope.launch { enqueueBatchNow(app, songs, from?.title, origin) }
         if (from != null) markRequested(from.id, songs.map { it.videoId })
     }
 
@@ -567,39 +569,87 @@ object Downloads {
     }
 
     private fun enqueueNow(app: Context, song: Song, from: String?, origin: DownloadOrigin?) {
-        val id = song.videoId
-        val targetFolder = targetFolderFor(song, origin)
-        // A track already on disk in any folder under the active storage location is never
-        // re-downloaded; if it matched under a different YouTube ID, alias it directly.
+        enqueueBatchNow(app, listOf(song), from, origin)
+    }
+
+    /**
+     * Enqueues [songs] in one batched pass: 1 saved-copy snapshot, 1 JSON persist/commit,
+     * 1 [DownloadSession] update, 1 WorkManager schedule, and 1 `startForegroundService` call.
+     *
+     * Avoids the `O(N^2)` SharedPreferences/JSON serialization and IPC storm that crashed
+     * large playlists (such as Spotify Liked Songs with thousands of tracks).
+     */
+    private fun enqueueBatchNow(
+        app: Context,
+        songs: List<Song>,
+        from: String?,
+        origin: DownloadOrigin?,
+    ) {
+        if (songs.isEmpty()) return
+        val uniqueSongs = LinkedHashMap<String, Song>(songs.size)
+        for (song in songs) uniqueSongs.putIfAbsent(song.videoId, song)
+
         val currentCopies = _savedCopies.value
         val displayNames = displayNamesByUri(currentCopies)
-        existingCopy(
-            song = song,
-            preferredFolder = targetFolder,
-            copies = currentCopies,
-            metadata = _savedMetadata.value,
-        ) { DownloadStore.exists(app, it.toUri(), displayNames[it]) }?.let { match ->
-            adoptExistingCopy(song, match, origin)
-            return
-        }
-        // A copy straight out of the song cache spends no data, so the Wi-Fi
-        // rule has nothing to say about it.
-        if (!AppSettings.downloadsAllowedNow && !servableFromCache(id)) {
-            val inFlight = _active.value[id]
-            if (inFlight !is DownloadState.Queued && inFlight !is DownloadState.Running) {
-                DownloadSession.queued(song, from, origin)
-                fail(id, WIFI_ONLY_REFUSAL)
+        val currentMetadata = _savedMetadata.value
+        val wifiAllowed = AppSettings.downloadsAllowedNow
+
+        val wifiRefused = ArrayList<Song>()
+        val candidates = ArrayList<Song>(uniqueSongs.size)
+
+        for (song in uniqueSongs.values) {
+            val id = song.videoId
+            val targetFolder = targetFolderFor(song, origin)
+            // A track already on disk in any folder under the active storage location is never
+            // re-downloaded; if it matched under a different YouTube ID, alias it directly.
+            val existing = existingCopy(
+                song = song,
+                preferredFolder = targetFolder,
+                copies = currentCopies,
+                metadata = currentMetadata,
+            ) { DownloadStore.exists(app, it.toUri(), displayNames[it]) }
+            if (existing != null) {
+                adoptExistingCopy(song, existing, origin)
+                continue
             }
-            return
+            // A copy straight out of the song cache spends no data, so the Wi-Fi
+            // rule has nothing to say about it.
+            if (!wifiAllowed && !servableFromCache(id)) {
+                val inFlight = _active.value[id]
+                if (inFlight !is DownloadState.Queued && inFlight !is DownloadState.Running) {
+                    wifiRefused.add(song)
+                }
+                continue
+            }
+            candidates.add(song)
         }
+
+        if (wifiRefused.isNotEmpty()) {
+            DownloadSession.queuedBatch(wifiRefused, from, origin)
+            failBatch(wifiRefused.map { it.videoId }, WIFI_ONLY_REFUSAL)
+        }
+        if (candidates.isEmpty()) return
+
+        val newlyQueued = ArrayList<Song>(candidates.size)
         synchronized(lock) {
-            if (id in pending || id in running) return
-            pending[id] = QueuedItem(song, origin)
-            pendingJobs[id] = PendingDownload.from(song, from, origin)
-            persistPendingLocked()
+            for (song in candidates) {
+                val id = song.videoId
+                if (id in pending || id in running) continue
+                pending[id] = QueuedItem(song, origin)
+                pendingJobs[id] = PendingDownload.from(song, from, origin)
+                newlyQueued.add(song)
+            }
+            if (newlyQueued.isNotEmpty()) persistPendingLocked()
         }
-        _active.update { it + (id to DownloadState.Queued) }
-        DownloadSession.queued(song, from, origin)
+        if (newlyQueued.isEmpty()) return
+
+        _active.update { active ->
+            val updated = LinkedHashMap<String, DownloadState>(active.size + newlyQueued.size)
+            updated.putAll(active)
+            for (song in newlyQueued) updated[song.videoId] = DownloadState.Queued
+            updated
+        }
+        DownloadSession.queuedBatch(newlyQueued, from, origin)
         serviceStartRequestedAtMs = SystemClock.elapsedRealtime()
         scheduleRecovery(app)
 
@@ -608,12 +658,11 @@ object Downloads {
         }.onFailure {
             serviceStartRequestedAtMs = 0L
             Log.w(TAG, "could not start the download service: ${it.message}")
+            val ids = newlyQueued.map { it.videoId }
             synchronized(lock) {
-                pending.remove(id)
-                pendingJobs.remove(id)
-                persistPendingLocked()
+                for (id in ids) pending.remove(id)
             }
-            fail(id, "Downloads can't start right now")
+            failBatch(ids, "Downloads can't start right now")
         }
     }
 
@@ -3201,12 +3250,26 @@ object Downloads {
     }
 
     private fun fail(videoId: String, reason: String) {
+        failBatch(listOf(videoId), reason)
+    }
+
+    private fun failBatch(videoIds: Collection<String>, reason: String) {
+        if (videoIds.isEmpty()) return
         synchronized(lock) {
-            pendingJobs.remove(videoId)
-            persistPendingLocked()
+            var removedAny = false
+            for (id in videoIds) {
+                if (pendingJobs.remove(id) != null) removedAny = true
+            }
+            if (removedAny) persistPendingLocked()
         }
-        _active.update { it + (videoId to DownloadState.Failed(reason)) }
-        DownloadSession.failed(videoId, reason)
+        val state = DownloadState.Failed(reason)
+        _active.update { active ->
+            val updated = LinkedHashMap<String, DownloadState>(active.size + videoIds.size)
+            updated.putAll(active)
+            for (id in videoIds) updated[id] = state
+            updated
+        }
+        DownloadSession.failedBatch(videoIds, reason)
     }
 
     /**
