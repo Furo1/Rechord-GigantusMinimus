@@ -1581,6 +1581,7 @@
     <string name="diagnostic_attachment_limit_reached">添付できるファイルは最大3件です。</string>
     <string name="diagnostic_attachment_too_large">ファイルが合計 7.5 MB の上限を超えています。</string>
     <string name="diagnostic_attachment_unsupported">スクリーンショットと MP4/WebM 動画のみ対応しています。</string>
+    <string name="diagnostic_attachment_corrupted">このファイルを読み込めませんでした。不完全または破損している可能性があります。</string>
     <string name="now_playing_layout">再生画面のレイアウト</string>
     <string name="settings_app_appearance">アプリの外観</string>
     <string name="settings_now_playing_skin">再生画面のスキン</string>

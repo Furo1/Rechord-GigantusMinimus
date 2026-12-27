@@ -1607,6 +1607,7 @@
     <string name="diagnostic_attachment_limit_reached">आप अधिकतम 3 फ़ाइलें जोड़ सकते हैं।</string>
     <string name="diagnostic_attachment_too_large">फ़ाइल कुल 7.5 MB की सीमा से अधिक है।</string>
     <string name="diagnostic_attachment_unsupported">केवल स्क्रीनशॉट और MP4/WebM वीडियो समर्थित हैं।</string>
+    <string name="diagnostic_attachment_corrupted">इस फ़ाइल को पढ़ा नहीं जा सका। यह अधूरी या खराब हो सकती है।</string>
     <string name="now_playing_layout">प्लेयर का लेआउट</string>
     <string name="settings_app_appearance">ऐप का रूप</string>
     <string name="settings_now_playing_skin">नाउ प्लेइंग स्किन</string>

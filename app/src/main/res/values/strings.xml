@@ -1532,6 +1532,7 @@
     <string name="diagnostic_attachment_limit_reached">You can attach up to 3 files.</string>
     <string name="diagnostic_attachment_too_large">File exceeds the 7.5 MB total attachment limit.</string>
     <string name="diagnostic_attachment_unsupported">Only screenshots and MP4/WebM videos are supported.</string>
+    <string name="diagnostic_attachment_corrupted">Could not read this file. It may be incomplete or corrupted.</string>
     <string name="now_playing_layout">Now Playing layout</string>
     <string name="settings_app_appearance">App Appearance</string>
     <string name="settings_now_playing_skin">Now Playing Skin</string>

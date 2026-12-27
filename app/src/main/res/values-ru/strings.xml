@@ -1647,6 +1647,7 @@
     <string name="diagnostic_attachment_limit_reached">Можно прикрепить не более 3 файлов.</string>
     <string name="diagnostic_attachment_too_large">Файл превышает общий лимит 7,5 МБ.</string>
     <string name="diagnostic_attachment_unsupported">Поддерживаются только скриншоты и видео MP4/WebM.</string>
+    <string name="diagnostic_attachment_corrupted">Не удалось прочитать этот файл. Возможно, он неполный или повреждён.</string>
     <string name="now_playing_layout">Вид проигрывателя</string>
     <string name="settings_app_appearance">Оформление приложения</string>
     <string name="settings_now_playing_skin">Скин плеера</string>

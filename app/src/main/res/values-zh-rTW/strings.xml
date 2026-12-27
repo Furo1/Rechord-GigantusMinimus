@@ -1580,6 +1580,7 @@
     <string name="diagnostic_attachment_limit_reached">最多只能附加 3 個檔案。</string>
     <string name="diagnostic_attachment_too_large">檔案超出 7.5 MB 的總附件限制。</string>
     <string name="diagnostic_attachment_unsupported">僅支援截圖及 MP4/WebM 影片。</string>
+    <string name="diagnostic_attachment_corrupted">無法讀取此檔案，它可能不完整或已損毀。</string>
     <string name="now_playing_layout">現正播放版面</string>
     <string name="settings_app_appearance">應用程式外觀</string>
     <string name="settings_now_playing_skin">播放介面外觀</string>

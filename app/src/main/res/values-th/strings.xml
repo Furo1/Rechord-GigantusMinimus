@@ -1586,6 +1586,7 @@
     <string name="diagnostic_attachment_limit_reached">แนบได้สูงสุด 3 ไฟล์</string>
     <string name="diagnostic_attachment_too_large">ไฟล์เกินขนาดรวมที่กำหนด 7.5 MB</string>
     <string name="diagnostic_attachment_unsupported">รองรับเฉพาะภาพหน้าจอและวิดีโอ MP4/WebM เท่านั้น</string>
+    <string name="diagnostic_attachment_corrupted">ไม่สามารถอ่านไฟล์นี้ได้ ไฟล์อาจไม่สมบูรณ์หรือเสียหาย</string>
     <string name="now_playing_layout">รูปแบบหน้ากำลังเล่น</string>
     <string name="settings_app_appearance">รูปลักษณ์แอป</string>
     <string name="settings_now_playing_skin">สกินหน้าจอเล่นเพลง</string>

@@ -1520,6 +1520,7 @@
     <string name="diagnostic_attachment_limit_reached">Bạn chỉ có thể đính kèm tối đa 3 tệp.</string>
     <string name="diagnostic_attachment_too_large">Tệp vượt quá giới hạn tổng 7,5 MB.</string>
     <string name="diagnostic_attachment_unsupported">Chỉ hỗ trợ ảnh chụp màn hình và video MP4/WebM.</string>
+    <string name="diagnostic_attachment_corrupted">Không thể đọc tệp này. Tệp có thể bị thiếu hoặc hỏng.</string>
     <string name="now_playing_layout">Bố cục trình phát</string>
     <string name="settings_app_appearance">Giao diện ứng dụng</string>
     <string name="settings_now_playing_skin">Giao diện trình phát</string>

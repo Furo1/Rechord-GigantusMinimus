@@ -233,6 +233,120 @@ class DiagnosticLogSharerTest {
     }
 
     @Test
+    fun `hasCompleteImageContainer rejects truncated PNG, JPEG, and WebP while allowing complete files`() {
+        val dir = File(System.getProperty("java.io.tmpdir"), "rechord-img-test-${System.nanoTime()}").apply { mkdirs() }
+        try {
+            val pngSig = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+            val pngIhdr = byteArrayOf(0, 0, 0, 13) + "IHDR".toByteArray() + ByteArray(13) + ByteArray(4)
+            val pngIdat = byteArrayOf(0, 0, 0, 16) + "IDAT".toByteArray() + ByteArray(16) + ByteArray(4)
+            val pngIend = byteArrayOf(0, 0, 0, 0) + "IEND".toByteArray() + byteArrayOf(0xAE.toByte(), 0x42, 0x60, 0x82.toByte())
+
+            val truncatedPng = File(dir, "truncated.png").apply {
+                writeBytes(pngSig + pngIhdr + byteArrayOf(0, 0, 0x20, 0) + "IDAT".toByteArray() + ByteArray(64))
+            }
+            val completePng = File(dir, "complete.png").apply {
+                writeBytes(pngSig + pngIhdr + pngIdat + pngIend)
+            }
+            val pngWithLargeTrailer = File(dir, "trailer.png").apply {
+                writeBytes(pngSig + pngIhdr + pngIdat + pngIend + ByteArray(256) { 0x33 })
+            }
+            assertFalse(DiagnosticLogSharer.hasCompleteImageContainer(truncatedPng))
+            assertTrue(DiagnosticLogSharer.hasCompleteImageContainer(completePng))
+            assertTrue(DiagnosticLogSharer.hasCompleteImageContainer(pngWithLargeTrailer))
+
+            // APP1 EXIF segment embedding a thumbnail JPEG (with its own FF D9), followed by SOS (FF DA).
+            val app1WithThumb = byteArrayOf(
+                0xFF.toByte(), 0xE1.toByte(), 0x00, 0x0A,
+                0xFF.toByte(), 0xD8.toByte(), 0x01, 0x02, 0xFF.toByte(), 0xD9.toByte(), 0x00, 0x00,
+            )
+            val sosHeader = byteArrayOf(0xFF.toByte(), 0xDA.toByte(), 0x00, 0x04, 0x01, 0x00)
+            val truncatedJpgWithThumb = File(dir, "truncated_thumb.jpg").apply {
+                writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte()) + app1WithThumb + sosHeader + ByteArray(32) { 0x44 })
+            }
+            val completeJpg = File(dir, "complete.jpg").apply {
+                writeBytes(
+                    byteArrayOf(0xFF.toByte(), 0xD8.toByte()) + app1WithThumb + sosHeader +
+                        byteArrayOf(0x01, 0x02, 0xFF.toByte(), 0xD9.toByte()),
+                )
+            }
+            val motionPhotoJpg = File(dir, "motion.jpg").apply {
+                writeBytes(
+                    byteArrayOf(0xFF.toByte(), 0xD8.toByte()) + app1WithThumb + sosHeader +
+                        byteArrayOf(0x01, 0x02, 0xFF.toByte(), 0xD9.toByte()) + ByteArray(256) { 0x55 },
+                )
+            }
+            assertFalse(DiagnosticLogSharer.hasCompleteImageContainer(truncatedJpgWithThumb))
+            assertFalse(DiagnosticLogSharer.isCompleteJpegFile(truncatedJpgWithThumb))
+            assertTrue(DiagnosticLogSharer.hasCompleteImageContainer(completeJpg))
+            assertTrue(DiagnosticLogSharer.isCompleteJpegFile(completeJpg))
+            assertTrue(DiagnosticLogSharer.hasCompleteImageContainer(motionPhotoJpg))
+            assertFalse(DiagnosticLogSharer.isCompleteJpegFile(motionPhotoJpg))
+
+            // WebP header declaring 200 bytes payload (208 total) but file only has 32 bytes.
+            val truncatedWebp = File(dir, "truncated.webp").apply {
+                writeBytes(
+                    "RIFF".toByteArray() +
+                        byteArrayOf(200.toByte(), 0, 0, 0) +
+                        "WEBP".toByteArray() +
+                        ByteArray(20),
+                )
+            }
+            val completeWebp = File(dir, "complete.webp").apply {
+                writeBytes(
+                    "RIFF".toByteArray() +
+                        byteArrayOf(24, 0, 0, 0) +
+                        "WEBP".toByteArray() +
+                        ByteArray(20),
+                )
+            }
+            assertFalse(DiagnosticLogSharer.hasCompleteImageContainer(truncatedWebp))
+            assertTrue(DiagnosticLogSharer.hasCompleteImageContainer(completeWebp))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `hasValidVideoContainer validates complete MP4 boxes and WebM EBML headers`() {
+        val dir = File(System.getProperty("java.io.tmpdir"), "rechord-vid-test-${System.nanoTime()}").apply { mkdirs() }
+        try {
+            val ftypBox = byteArrayOf(0, 0, 0, 12) + "ftypisom".toByteArray()
+            val moovBox = byteArrayOf(0, 0, 0, 8) + "moov".toByteArray()
+            val mdatBox = byteArrayOf(0, 0, 0, 16) + "mdat".toByteArray() + ByteArray(8)
+            val validMp4 = File(dir, "ok.mp4").apply {
+                writeBytes(ftypBox + mdatBox + moovBox)
+            }
+            val leadingFreeMp4 = File(dir, "free.mp4").apply {
+                writeBytes(byteArrayOf(0, 0, 0, 8) + "free".toByteArray() + ftypBox + moovBox)
+            }
+            val missingMoovMp4 = File(dir, "no_moov.mp4").apply {
+                writeBytes(ftypBox + mdatBox)
+            }
+            val truncatedMdatMp4 = File(dir, "trunc_mdat.mp4").apply {
+                writeBytes(ftypBox + byteArrayOf(0, 0, 0x10, 0) + "mdat".toByteArray() + ByteArray(12))
+            }
+            val badMp4 = File(dir, "bad.mp4").apply {
+                writeBytes("not a video file at all".toByteArray())
+            }
+            val validWebm = File(dir, "ok.webm").apply {
+                writeBytes(byteArrayOf(0x1A, 0x45, 0xDF.toByte(), 0xA3.toByte(), 0x01, 0x02))
+            }
+            val badWebm = File(dir, "bad.webm").apply {
+                writeBytes(byteArrayOf(0x00, 0x01, 0x02, 0x03))
+            }
+            assertTrue(DiagnosticLogSharer.hasValidVideoContainer(validMp4, "video/mp4"))
+            assertTrue(DiagnosticLogSharer.hasValidVideoContainer(leadingFreeMp4, "video/mp4"))
+            assertFalse(DiagnosticLogSharer.hasValidVideoContainer(missingMoovMp4, "video/mp4"))
+            assertFalse(DiagnosticLogSharer.hasValidVideoContainer(truncatedMdatMp4, "video/mp4"))
+            assertFalse(DiagnosticLogSharer.hasValidVideoContainer(badMp4, "video/mp4"))
+            assertTrue(DiagnosticLogSharer.hasValidVideoContainer(validWebm, "video/webm"))
+            assertFalse(DiagnosticLogSharer.hasValidVideoContainer(badWebm, "video/webm"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `computeMultipartLength matches exact written multipart byte count`() {
         val tmp = File.createTempFile("diag-att", ".jpg")
         try {

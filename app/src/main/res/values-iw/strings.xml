@@ -1612,6 +1612,7 @@
     <string name="diagnostic_attachment_limit_reached">ניתן לצרף עד 3 קבצים.</string>
     <string name="diagnostic_attachment_too_large">הקובץ חורג ממגבלת 7.5 MB הכוללת.</string>
     <string name="diagnostic_attachment_unsupported">נתמכים רק צילומי מסך וסרטוני MP4/WebM.</string>
+    <string name="diagnostic_attachment_corrupted">לא ניתן לקרוא קובץ זה. ייתכן שהוא חלקי או פגום.</string>
     <string name="now_playing_layout">פריסת הנגן</string>
     <string name="settings_app_appearance">מראה האפליקציה</string>
     <string name="settings_now_playing_skin">עיצוב הנגן</string>

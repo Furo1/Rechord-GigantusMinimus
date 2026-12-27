@@ -216,6 +216,120 @@ async function readBoundedText(request, maxBytes) {
   return { tooLarge: false, text: new TextDecoder("utf-8").decode(bytes) };
 }
 
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const PNG_IEND = [0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82];
+const JPEG_EOI = [0xff, 0xd9];
+const WEBM_EBML = [0x1a, 0x45, 0xdf, 0xa3];
+
+function matchesBytesAt(buf, offset, expected) {
+  if (offset < 0 || offset + expected.length > buf.length) return false;
+  for (let i = 0; i < expected.length; i += 1) {
+    if (buf[offset + i] !== expected[i]) return false;
+  }
+  return true;
+}
+
+function matchesAsciiAt(buf, offset, str) {
+  if (offset < 0 || offset + str.length > buf.length) return false;
+  for (let i = 0; i < str.length; i += 1) {
+    if (buf[offset + i] !== str.charCodeAt(i)) return false;
+  }
+  return true;
+}
+
+function containsBytes(buf, needle) {
+  if (needle.length === 0 || buf.length < needle.length) return false;
+  outer: for (let i = 0; i <= buf.length - needle.length; i += 1) {
+    for (let j = 0; j < needle.length; j += 1) {
+      if (buf[i + j] !== needle[j]) continue outer;
+    }
+    return true;
+  }
+  return false;
+}
+
+function readUint32BE(buf, offset) {
+  return (
+    ((buf[offset] << 24) >>> 0) +
+    ((buf[offset + 1] << 16) >>> 0) +
+    ((buf[offset + 2] << 8) >>> 0) +
+    (buf[offset + 3] >>> 0)
+  );
+}
+
+function readUint32LE(buf, offset) {
+  return (
+    (buf[offset] >>> 0) +
+    ((buf[offset + 1] << 8) >>> 0) +
+    ((buf[offset + 2] << 16) >>> 0) +
+    ((buf[offset + 3] << 24) >>> 0)
+  );
+}
+
+async function hasCompleteMp4Boxes(blob, size) {
+  if (size < 16) return false;
+  let offset = 0;
+  let hasFtyp = false;
+  let hasMoov = false;
+  let boxes = 0;
+  while (offset < size && boxes < 4096) {
+    if (offset + 8 > size) return false;
+    const sliceEnd = Math.min(size, offset + 16);
+    const hdr = new Uint8Array(await blob.slice(offset, sliceEnd).arrayBuffer());
+    if (hdr.length < 8) return false;
+    const rawSize = readUint32BE(hdr, 0);
+    let boxSize = rawSize;
+    let minHeader = 8;
+    if (rawSize === 0) {
+      boxSize = size - offset;
+    } else if (rawSize === 1) {
+      if (hdr.length < 16) return false;
+      const hi = readUint32BE(hdr, 8);
+      const lo = readUint32BE(hdr, 12);
+      if (hi > 0x1fffff) return false;
+      boxSize = hi * 0x100000000 + lo;
+      minHeader = 16;
+    }
+    if (boxSize < minHeader || boxSize > size - offset) return false;
+    if (matchesAsciiAt(hdr, 4, "ftyp")) hasFtyp = true;
+    if (matchesAsciiAt(hdr, 4, "moov")) hasMoov = true;
+    offset += boxSize;
+    boxes += 1;
+  }
+  return hasFtyp && hasMoov && offset === size;
+}
+
+export async function isValidAttachmentBlob(blob, mime) {
+  const size = Number(blob?.size ?? 0);
+  if (!Number.isFinite(size) || size < 4 || typeof blob?.slice !== "function") return false;
+  if (mime === "video/mp4") {
+    return hasCompleteMp4Boxes(blob, size);
+  }
+  const head = new Uint8Array(await blob.slice(0, Math.min(size, 64)).arrayBuffer());
+  const tail =
+    size > 64
+      ? new Uint8Array(await blob.slice(Math.max(0, size - 64), size).arrayBuffer())
+      : head;
+
+  if (mime === "image/jpeg") {
+    return head.length >= 2 && head[0] === 0xff && head[1] === 0xd8 && containsBytes(tail, JPEG_EOI);
+  }
+  if (mime === "image/png") {
+    return size >= 24 && matchesBytesAt(head, 0, PNG_SIGNATURE) && containsBytes(tail, PNG_IEND);
+  }
+  if (mime === "image/webp") {
+    if (size < 16 || !matchesAsciiAt(head, 0, "RIFF") || !matchesAsciiAt(head, 8, "WEBP")) {
+      return false;
+    }
+    const riffPayloadSize = readUint32LE(head, 4);
+    return riffPayloadSize >= 4 && 8 + riffPayloadSize <= size;
+  }
+  if (mime === "video/webm") {
+    return matchesBytesAt(head, 0, WEBM_EBML);
+  }
+  return false;
+}
+
 function formatBytesSummary(bytes) {
   if (bytes < 1024 * 1024) {
     return `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -292,9 +406,16 @@ async function parseSubmissionRequest(request) {
       }
       attachments.push({
         blob: file,
+        mime,
         fileName: `attachment-${i + 1}.${ext}`,
         size,
       });
+    }
+
+    for (const item of attachments) {
+      if (!(await isValidAttachmentBlob(item.blob, item.mime))) {
+        return { status: 422, error: "invalid_attachment" };
+      }
     }
 
     return {

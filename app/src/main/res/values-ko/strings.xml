@@ -1460,6 +1460,7 @@
     <string name="diagnostic_attachment_limit_reached">최대 3개 파일까지 첨부할 수 있습니다.</string>
     <string name="diagnostic_attachment_too_large">파일이 총 첨부 한도 7.5 MB를 초과합니다.</string>
     <string name="diagnostic_attachment_unsupported">스크린샷 및 MP4/WebM 동영상만 지원됩니다.</string>
+    <string name="diagnostic_attachment_corrupted">이 파일을 읽을 수 없습니다. 불완전하거나 손상되었을 수 있습니다.</string>
     <string name="now_playing_layout">재생 화면 레이아웃</string>
     <string name="settings_app_appearance">앱 외관</string>
     <string name="settings_now_playing_skin">재생 화면 스킨</string>

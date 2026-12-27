@@ -292,8 +292,20 @@ test("Multipart upload forwards up to 3 screenshots/videos alongside .txt log", 
   delete meta.report;
   form.append("metadata", JSON.stringify(meta));
   form.append("report", new Blob(["ReChord 1.32.6\nPhone\nmodel: Poco"], { type: "text/plain" }), "log.txt");
-  form.append("attachment", new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: "image/jpeg" }), "shot1.jpg");
-  form.append("attachment", new Blob([new Uint8Array([0x00, 0x00, 0x00, 0x18])], { type: "video/mp4" }), "clip.mp4");
+  form.append("attachment", new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: "image/jpeg" }), "shot1.jpg");
+  form.append(
+    "attachment",
+    new Blob(
+      [
+        new Uint8Array([
+          0x00, 0x00, 0x00, 0x0c, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d,
+          0x00, 0x00, 0x00, 0x08, 0x6d, 0x6f, 0x6f, 0x76,
+        ]),
+      ],
+      { type: "video/mp4" },
+    ),
+    "clip.mp4",
+  );
 
   let forwarded = null;
   const res = await handleDiagnosticsRequest(
@@ -365,4 +377,40 @@ test("Multipart upload enforces max 3 count, allowed MIME types, and 7.5 MB tota
     env,
   );
   assert.equal(overTotalLimit.status, 413);
+
+  const truncatedJpeg = await handleDiagnosticsRequest(
+    makeMultipart([[new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x01, 0x02]), "image/jpeg", "broken.jpg"]]),
+    env,
+  );
+  assert.equal(truncatedJpeg.status, 422);
+  assert.equal((await truncatedJpeg.json()).error, "invalid_attachment");
+
+  const truncatedPng = await handleDiagnosticsRequest(
+    makeMultipart([
+      [new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Uint8Array(32)]), "image/png", "cut.png"],
+    ]),
+    env,
+  );
+  assert.equal(truncatedPng.status, 422);
+  assert.equal((await truncatedPng.json()).error, "invalid_attachment");
+
+  const spoofedMp4 = await handleDiagnosticsRequest(
+    makeMultipart([[new TextEncoder().encode("not a real mp4 file"), "video/mp4", "fake.mp4"]]),
+    env,
+  );
+  assert.equal(spoofedMp4.status, 422);
+  assert.equal((await spoofedMp4.json()).error, "invalid_attachment");
+
+  const truncatedMp4NoMoov = await handleDiagnosticsRequest(
+    makeMultipart([
+      [
+        new Uint8Array([0x00, 0x00, 0x00, 0x0c, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0x00, 0x00, 0x00, 0x20, 0x6d, 0x64, 0x61, 0x74]),
+        "video/mp4",
+        "cut.mp4",
+      ],
+    ]),
+    env,
+  );
+  assert.equal(truncatedMp4NoMoov.status, 422);
+  assert.equal((await truncatedMp4NoMoov.json()).error, "invalid_attachment");
 });

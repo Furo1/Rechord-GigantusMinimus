@@ -1564,6 +1564,7 @@
     <string name="diagnostic_attachment_limit_reached">En fazla 3 dosya ekleyebilirsiniz.</string>
     <string name="diagnostic_attachment_too_large">Dosya toplam 7,5 MB ek sınırını aşıyor.</string>
     <string name="diagnostic_attachment_unsupported">Yalnızca ekran görüntüleri ve MP4/WebM videoları desteklenir.</string>
+    <string name="diagnostic_attachment_corrupted">Bu dosya okunamadı. Eksik veya bozuk olabilir.</string>
     <string name="now_playing_layout">Şimdi çalıyor düzeni</string>
     <string name="settings_app_appearance">Uygulama Görünümü</string>
     <string name="settings_now_playing_skin">Oynatıcı Teması</string>

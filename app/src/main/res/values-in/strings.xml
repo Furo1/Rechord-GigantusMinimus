@@ -1580,6 +1580,7 @@
     <string name="diagnostic_attachment_limit_reached">Anda dapat melampirkan hingga 3 file.</string>
     <string name="diagnostic_attachment_too_large">File melebihi batas total lampiran 7,5 MB.</string>
     <string name="diagnostic_attachment_unsupported">Hanya tangkapan layar dan video MP4/WebM yang didukung.</string>
+    <string name="diagnostic_attachment_corrupted">Tidak dapat membaca file ini. File mungkin tidak lengkap atau rusak.</string>
     <string name="now_playing_layout">Tata letak pemutar</string>
     <string name="settings_app_appearance">Tampilan Aplikasi</string>
     <string name="settings_now_playing_skin">Tema Pemutar</string>

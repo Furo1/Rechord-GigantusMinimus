@@ -1580,6 +1580,7 @@
     <string name="diagnostic_attachment_limit_reached">最多只能附加 3 个文件。</string>
     <string name="diagnostic_attachment_too_large">文件超出 7.5 MB 的总附件限制。</string>
     <string name="diagnostic_attachment_unsupported">仅支持截图以及 MP4/WebM 视频。</string>
+    <string name="diagnostic_attachment_corrupted">无法读取此文件，它可能不完整或已损坏。</string>
     <string name="now_playing_layout">正在播放布局</string>
     <string name="settings_app_appearance">应用外观</string>
     <string name="settings_now_playing_skin">播放界面皮肤</string>

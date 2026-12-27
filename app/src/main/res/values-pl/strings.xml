@@ -1655,6 +1655,7 @@
     <string name="diagnostic_attachment_limit_reached">Możesz dołączyć maksymalnie 3 pliki.</string>
     <string name="diagnostic_attachment_too_large">Plik przekracza łączny limit 7,5 MB.</string>
     <string name="diagnostic_attachment_unsupported">Obsługiwane są tylko zrzuty ekranu oraz filmy MP4/WebM.</string>
+    <string name="diagnostic_attachment_corrupted">Nie udało się odczytać tego pliku. Może być niekompletny lub uszkodzony.</string>
     <string name="now_playing_layout">Układ odtwarzacza</string>
     <string name="settings_app_appearance">Wygląd aplikacji</string>
     <string name="settings_now_playing_skin">Skórka odtwarzacza</string>

@@ -139,6 +139,9 @@ internal fun SendDiagnosticReportDialog(
                     DiagnosticAttachmentStageResult.Unsupported -> {
                         attachmentNoticeRes = R.string.diagnostic_attachment_unsupported
                     }
+                    DiagnosticAttachmentStageResult.Corrupted -> {
+                        attachmentNoticeRes = R.string.diagnostic_attachment_corrupted
+                    }
                 }
             }
         }

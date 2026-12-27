@@ -1608,6 +1608,7 @@
     <string name="diagnostic_attachment_limit_reached">Vous pouvez joindre jusqu\'à 3 fichiers.</string>
     <string name="diagnostic_attachment_too_large">Le fichier dépasse la limite totale de 7,5 Mo.</string>
     <string name="diagnostic_attachment_unsupported">Seules les captures d\'écran et vidéos MP4/WebM sont acceptées.</string>
+    <string name="diagnostic_attachment_corrupted">Impossible de lire ce fichier. Il est peut-être incomplet ou endommagé.</string>
     <string name="now_playing_layout">Disposition du lecteur</string>
     <string name="settings_app_appearance">Apparence de l\'app</string>
     <string name="settings_now_playing_skin">Style du lecteur</string>

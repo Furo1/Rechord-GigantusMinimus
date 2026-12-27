@@ -1546,6 +1546,7 @@
     <string name="diagnostic_attachment_limit_reached">Puoi allegare fino a 3 file.</string>
     <string name="diagnostic_attachment_too_large">Il file supera il limite totale di 7,5 MB.</string>
     <string name="diagnostic_attachment_unsupported">Sono supportati solo screenshot e video MP4/WebM.</string>
+    <string name="diagnostic_attachment_corrupted">Impossibile leggere questo file. Potrebbe essere incompleto o danneggiato.</string>
     <string name="now_playing_layout">Layout del lettore</string>
     <string name="settings_app_appearance">Aspetto dell\'app</string>
     <string name="settings_now_playing_skin">Stile del lettore</string>

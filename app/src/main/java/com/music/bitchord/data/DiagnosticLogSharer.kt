@@ -7,6 +7,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
@@ -18,9 +19,11 @@ import com.music.bitchord.playback.AudioRouting
 import com.music.bitchord.playback.diagnostics.PlaybackTimeline
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.io.RandomAccessFile
 import java.lang.ref.WeakReference
 import java.net.URI
 import java.net.URL
@@ -30,6 +33,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
 import javax.net.ssl.HttpsURLConnection
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -88,6 +92,7 @@ internal sealed interface DiagnosticAttachmentStageResult {
     data object TooMany : DiagnosticAttachmentStageResult
     data object TooLarge : DiagnosticAttachmentStageResult
     data object Unsupported : DiagnosticAttachmentStageResult
+    data object Corrupted : DiagnosticAttachmentStageResult
 }
 
 internal sealed interface DiagnosticSubmitResult {
@@ -119,6 +124,7 @@ internal sealed interface DiagnosticSubmitUiState {
 internal object DiagnosticLogSharer {
     private const val SHARED_DIAGNOSTICS_SUBDIR = "shared/diagnostics"
     private const val STAGED_ATTACHMENTS_SUBDIR = "shared/diagnostics/attachments"
+    private const val STAGED_SOURCE_PREFIX = "src_"
     private const val STAGED_SHARE_TTL_MS = 10 * 60 * 1000L
     private const val MAX_STAGED_SHARE_FILES = 5
     private const val CONNECT_TIMEOUT_MS = 10_000
@@ -135,6 +141,7 @@ internal object DiagnosticLogSharer {
     internal const val MAX_REPORT_UTF8_BYTES = 245_000
     internal const val MAX_ATTACHMENTS = 3
     internal const val MAX_TOTAL_ATTACHMENT_BYTES = 7_864_320L // 7.5 MiB (leaves headroom for log + multipart under Discord 10 MB cap)
+    private const val MAX_SOURCE_IMAGE_BYTES = 50L * 1024L * 1024L
     private const val MAX_IMAGE_DIMENSION_PX = 1_920
     private const val MAX_SINGLE_IMAGE_BYTES = 1_500_000L
     private val ALLOWED_VIDEO_MIMES = setOf("video/mp4", "video/webm")
@@ -246,12 +253,78 @@ internal object DiagnosticLogSharer {
             }
         }.getOrNull()
 
-    private fun queryReportedSize(resolver: android.content.ContentResolver, uri: Uri): Long? =
+    private fun pruneStaleAttachmentTemps(dir: File, nowMs: Long = System.currentTimeMillis()) {
         runCatching {
-            resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
+            val cutoff = nowMs - STAGED_SHARE_TTL_MS
+            dir.listFiles { file ->
+                file.isFile && file.name.startsWith(STAGED_SOURCE_PREFIX) && file.lastModified() < cutoff
+            }?.forEach { runCatching { it.delete() } }
+        }
+    }
+
+    /**
+     * Copies [uri] into [destFile] in a single bounded pass.
+     *
+     * When [AssetFileDescriptor.getStartOffset] is 0, reads directly from the underlying OS
+     * [java.io.FileDescriptor] so a stale MediaStore `_size` / declared length does not truncate
+     * the stream early. Returns copied byte count (> 0), -1L if [maxBytes] was exceeded, or -2L
+     * on read failure.
+     */
+    private fun copyUriToBoundedFile(
+        resolver: android.content.ContentResolver,
+        uri: Uri,
+        destFile: File,
+        maxBytes: Long,
+    ): Long {
+        val afd = runCatching { resolver.openAssetFileDescriptor(uri, "r") }.getOrNull()
+        if (afd != null) {
+            return runCatching {
+                afd.use { descriptor ->
+                    val knownSize = if (descriptor.startOffset == 0L) {
+                        descriptor.parcelFileDescriptor.statSize
+                    } else {
+                        descriptor.declaredLength
+                    }
+                    if (knownSize > maxBytes) return@use -1L
+                    val input: InputStream = if (descriptor.startOffset == 0L) {
+                        FileInputStream(descriptor.fileDescriptor)
+                    } else {
+                        descriptor.createInputStream()
+                    }
+                    input.use { stream ->
+                        copyStreamToBoundedFile(stream, destFile, maxBytes)
+                    }
+                }
+            }.getOrDefault(-2L)
+        }
+        return runCatching {
+            val input = resolver.openInputStream(uri) ?: return@runCatching -2L
+            input.use { stream ->
+                copyStreamToBoundedFile(stream, destFile, maxBytes)
             }
-        }.getOrNull()
+        }.getOrDefault(-2L)
+    }
+
+    private fun copyStreamToBoundedFile(
+        stream: InputStream,
+        destFile: File,
+        maxBytes: Long,
+    ): Long {
+        return destFile.outputStream().use { out ->
+            val buf = ByteArray(16 * 1024)
+            var total = 0L
+            while (true) {
+                val n = stream.read(buf)
+                if (n <= 0) break
+                total += n
+                if (total > maxBytes) {
+                    return@use -1L
+                }
+                out.write(buf, 0, n)
+            }
+            total
+        }
+    }
 
     private fun stageCompressedImage(
         resolver: android.content.ContentResolver,
@@ -260,46 +333,100 @@ internal object DiagnosticLogSharer {
         dir: File,
         remainingBytes: Long,
     ): DiagnosticAttachmentStageResult {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        runCatching {
-            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        }.onFailure { return DiagnosticAttachmentStageResult.Unsupported }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-            return DiagnosticAttachmentStageResult.Unsupported
-        }
-        var sample = 1
-        while (
-            (bounds.outWidth / sample) > MAX_IMAGE_DIMENSION_PX * 2 ||
-            (bounds.outHeight / sample) > MAX_IMAGE_DIMENSION_PX * 2
-        ) {
-            sample *= 2
-        }
-        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
-        val decoded = runCatching {
-            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
-        }.getOrNull() ?: return DiagnosticAttachmentStageResult.Unsupported
-
-        var scaled: Bitmap = decoded
+        pruneStaleAttachmentTemps(dir)
+        val id = UUID.randomUUID().toString().take(8)
+        val tempSource = File(dir, "$STAGED_SOURCE_PREFIX$id.tmp")
+        var decoded: Bitmap? = null
+        var scaled: Bitmap? = null
         return try {
-            val maxDim = maxOf(decoded.width, decoded.height)
-            if (maxDim > MAX_IMAGE_DIMENSION_PX) {
-                val ratio = MAX_IMAGE_DIMENSION_PX.toFloat() / maxDim.toFloat()
-                val targetW = (decoded.width * ratio).toInt().coerceAtLeast(1)
-                val targetH = (decoded.height * ratio).toInt().coerceAtLeast(1)
-                scaled = Bitmap.createScaledBitmap(decoded, targetW, targetH, true)
+            val copiedBytes = copyUriToBoundedFile(resolver, uri, tempSource, MAX_SOURCE_IMAGE_BYTES)
+            if (copiedBytes == -1L) return DiagnosticAttachmentStageResult.TooLarge
+            if (copiedBytes <= 0L) return DiagnosticAttachmentStageResult.Corrupted
+            val recognizedContainer = isRecognizedImageContainer(tempSource)
+            if (recognizedContainer && !hasCompleteImageContainer(tempSource)) {
+                return DiagnosticAttachmentStageResult.Corrupted
             }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                decoded = try {
+                    val source = ImageDecoder.createSource(tempSource)
+                    ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                        decoder.isMutableRequired = false
+                        // Reject truncated/corrupt images strictly instead of filling undecoded rows black.
+                        decoder.setOnPartialImageListener { false }
+                        val w = info.size.width
+                        val h = info.size.height
+                        val longest = maxOf(w, h)
+                        if (longest > MAX_IMAGE_DIMENSION_PX) {
+                            val scale = MAX_IMAGE_DIMENSION_PX.toFloat() / longest.toFloat()
+                            decoder.setTargetSize(
+                                (w * scale).roundToInt().coerceAtLeast(1),
+                                (h * scale).roundToInt().coerceAtLeast(1),
+                            )
+                        }
+                    }
+                } catch (_: ImageDecoder.DecodeException) {
+                    return if (recognizedContainer) {
+                        DiagnosticAttachmentStageResult.Corrupted
+                    } else {
+                        DiagnosticAttachmentStageResult.Unsupported
+                    }
+                }
+                scaled = decoded
+            } else {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(tempSource.absolutePath, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                    return if (recognizedContainer) {
+                        DiagnosticAttachmentStageResult.Corrupted
+                    } else {
+                        DiagnosticAttachmentStageResult.Unsupported
+                    }
+                }
+                var sample = 1
+                while (
+                    (bounds.outWidth / sample) > MAX_IMAGE_DIMENSION_PX * 2 ||
+                    (bounds.outHeight / sample) > MAX_IMAGE_DIMENSION_PX * 2
+                ) {
+                    sample *= 2
+                }
+                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+                val bmp = BitmapFactory.decodeFile(tempSource.absolutePath, decodeOpts)
+                    ?: return if (recognizedContainer) {
+                        DiagnosticAttachmentStageResult.Corrupted
+                    } else {
+                        DiagnosticAttachmentStageResult.Unsupported
+                    }
+                decoded = bmp
+                val maxDim = maxOf(bmp.width, bmp.height)
+                scaled = if (maxDim > MAX_IMAGE_DIMENSION_PX) {
+                    val ratio = MAX_IMAGE_DIMENSION_PX.toFloat() / maxDim.toFloat()
+                    val targetW = (bmp.width * ratio).roundToInt().coerceAtLeast(1)
+                    val targetH = (bmp.height * ratio).roundToInt().coerceAtLeast(1)
+                    Bitmap.createScaledBitmap(bmp, targetW, targetH, true)
+                } else {
+                    bmp
+                }
+            }
+
+            val outputBitmap = scaled ?: return DiagnosticAttachmentStageResult.Corrupted
             val byteLimit = minOf(MAX_SINGLE_IMAGE_BYTES, remainingBytes)
-            val id = UUID.randomUUID().toString().take(8)
             val staged = File(dir, "att_$id.jpg")
             var finalSize = -1L
+            var sawInvalidEncode = false
             for (quality in intArrayOf(82, 68, 52)) {
                 staged.outputStream().use { out ->
-                    if (!scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)) {
+                    if (!outputBitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)) {
                         runCatching { staged.delete() }
-                        return DiagnosticAttachmentStageResult.Unsupported
+                        return DiagnosticAttachmentStageResult.Corrupted
                     }
                 }
                 val size = staged.length()
+                if (!isCompleteJpegFile(staged)) {
+                    sawInvalidEncode = true
+                    continue
+                }
                 if (size in 1..byteLimit) {
                     finalSize = size
                     break
@@ -307,7 +434,11 @@ internal object DiagnosticLogSharer {
             }
             if (finalSize <= 0L) {
                 runCatching { staged.delete() }
-                return DiagnosticAttachmentStageResult.TooLarge
+                return if (sawInvalidEncode) {
+                    DiagnosticAttachmentStageResult.Corrupted
+                } else {
+                    DiagnosticAttachmentStageResult.TooLarge
+                }
             }
             val cleanStem = cleanSingleLine(
                 rawName?.substringBeforeLast('.')?.ifBlank { null } ?: "screenshot-$id",
@@ -323,10 +454,11 @@ internal object DiagnosticLogSharer {
                 ),
             )
         } catch (_: Throwable) {
-            DiagnosticAttachmentStageResult.Unsupported
+            DiagnosticAttachmentStageResult.Corrupted
         } finally {
-            if (scaled !== decoded) scaled.recycle()
-            decoded.recycle()
+            runCatching { tempSource.delete() }
+            if (scaled != null && scaled !== decoded) scaled.recycle()
+            decoded?.recycle()
         }
     }
 
@@ -338,32 +470,11 @@ internal object DiagnosticLogSharer {
         dir: File,
         remainingBytes: Long,
     ): DiagnosticAttachmentStageResult {
-        val reportedSize = queryReportedSize(resolver, uri)
-        if (reportedSize != null && reportedSize > remainingBytes) {
-            return DiagnosticAttachmentStageResult.TooLarge
-        }
+        pruneStaleAttachmentTemps(dir)
         val id = UUID.randomUUID().toString().take(8)
         val ext = if (mimeType == "video/webm") "webm" else "mp4"
         val staged = File(dir, "att_$id.$ext")
-        val copyResult = runCatching {
-            val input = resolver.openInputStream(uri) ?: return@runCatching -2L
-            input.use { stream ->
-                staged.outputStream().use { out ->
-                    val buf = ByteArray(16 * 1024)
-                    var total = 0L
-                    while (true) {
-                        val n = stream.read(buf)
-                        if (n <= 0) break
-                        total += n
-                        if (total > remainingBytes) {
-                            return@runCatching -1L
-                        }
-                        out.write(buf, 0, n)
-                    }
-                    total
-                }
-            }
-        }.getOrDefault(-2L)
+        val copyResult = copyUriToBoundedFile(resolver, uri, staged, remainingBytes)
 
         if (copyResult == -1L) {
             runCatching { staged.delete() }
@@ -371,7 +482,11 @@ internal object DiagnosticLogSharer {
         }
         if (copyResult <= 0L) {
             runCatching { staged.delete() }
-            return DiagnosticAttachmentStageResult.Unsupported
+            return DiagnosticAttachmentStageResult.Corrupted
+        }
+        if (!hasValidVideoContainer(staged, mimeType)) {
+            runCatching { staged.delete() }
+            return DiagnosticAttachmentStageResult.Corrupted
         }
         val cleanStem = cleanSingleLine(
             rawName?.substringBeforeLast('.')?.ifBlank { null } ?: "clip-$id",
@@ -387,6 +502,277 @@ internal object DiagnosticLogSharer {
             ),
         )
     }
+
+    private fun isRecognizedImageContainer(file: File): Boolean {
+        val len = file.length()
+        if (!file.isFile || len < 4L) return false
+        val head = readFileSlice(file, 0L, minOf(len, 16L).toInt()) ?: return false
+        return (head.size >= 8 && matchesAt(head, 0, PNG_SIGNATURE)) ||
+            (head.size >= 2 && head[0] == 0xFF.toByte() && head[1] == 0xD8.toByte()) ||
+            (head.size >= 12 && matchesAsciiAt(head, 0, "RIFF") && matchesAsciiAt(head, 8, "WEBP"))
+    }
+
+    /**
+     * Checks container-level completeness for PNG, JPEG, and WebP so truncated files fail closed
+     * even before decoding (including on API 26-27 where [ImageDecoder] is unavailable).
+     * Unknown containers (such as HEIC/HEIF) return true so the platform decoder decides.
+     */
+    internal fun hasCompleteImageContainer(file: File): Boolean {
+        val len = file.length()
+        if (!file.isFile || len < 4L) return false
+        val head = readFileSlice(file, 0L, minOf(len, 16L).toInt()) ?: return false
+
+        // PNG: walk chunks by declared length until IEND so trailing vendor metadata is allowed
+        // while any truncated IDAT or missing IEND fails.
+        if (head.size >= 8 && matchesAt(head, 0, PNG_SIGNATURE)) {
+            return hasCompletePngChunks(file, len)
+        }
+
+        // JPEG: walk marker segments past EXIF/APPn (skipping embedded thumbnail FF D9 markers)
+        // to SOS (FF DA), then require EOI (FF D9) after SOS (supports Motion Photos).
+        if (head.size >= 2 && head[0] == 0xFF.toByte() && head[1] == 0xD8.toByte()) {
+            return hasCompleteJpegStream(file, len)
+        }
+
+        // WebP: RIFF <uint32 LE payload size> WEBP, total length >= 8 + payload size.
+        if (head.size >= 12 &&
+            matchesAsciiAt(head, 0, "RIFF") &&
+            matchesAsciiAt(head, 8, "WEBP")
+        ) {
+            val riffPayloadSize = readUInt32LE(head, 4)
+            return riffPayloadSize >= 4L && len >= 8L + riffPayloadSize
+        }
+
+        return true
+    }
+
+    private fun hasCompletePngChunks(file: File, fileLen: Long): Boolean = runCatching {
+        if (fileLen < 24L) return@runCatching false
+        RandomAccessFile(file, "r").use { raf ->
+            var offset = 8L
+            val header = ByteArray(8)
+            while (offset + 12L <= fileLen) {
+                raf.seek(offset)
+                if (readFullyCount(raf, header) != 8) return@use false
+                val chunkLen = readUInt32BE(header, 0)
+                val chunkEnd = offset + 12L + chunkLen
+                if (chunkEnd < offset || chunkEnd > fileLen) return@use false
+                if (matchesAsciiAt(header, 4, "IEND")) {
+                    return@use chunkLen == 0L
+                }
+                offset = chunkEnd
+            }
+            false
+        }
+    }.getOrDefault(false)
+
+    private fun hasCompleteJpegStream(file: File, fileLen: Long): Boolean = runCatching {
+        if (fileLen < 4L) return@runCatching false
+        val sosOffset = RandomAccessFile(file, "r").use { raf ->
+            raf.seek(2L)
+            var segments = 0
+            while (raf.filePointer < fileLen && segments < 2_048) {
+                var b = raf.read()
+                while (b != 0xFF) {
+                    if (b < 0) return@use -1L
+                    b = raf.read()
+                }
+                while (b == 0xFF) {
+                    b = raf.read()
+                    if (b < 0) return@use -1L
+                }
+                if (b == 0x00) continue
+                if (b == 0xDA) {
+                    // Reached Start of Scan (past all APPn / EXIF thumbnails).
+                    val lenHi = raf.read()
+                    val lenLo = raf.read()
+                    if (lenHi < 0 || lenLo < 0) return@use -1L
+                    val sosHeaderLen = (lenHi shl 8) or lenLo
+                    if (sosHeaderLen < 2) return@use -1L
+                    val scanStart = raf.filePointer + (sosHeaderLen - 2).toLong()
+                    return@use if (scanStart <= fileLen) scanStart else -1L
+                }
+                if (b == 0xD9) return@use -1L // EOI before any SOS scan.
+                if (b == 0x01 || b in 0xD0..0xD8) {
+                    segments += 1
+                    continue
+                }
+                val lenHi = raf.read()
+                val lenLo = raf.read()
+                if (lenHi < 0 || lenLo < 0) return@use -1L
+                val segLen = (lenHi shl 8) or lenLo
+                if (segLen < 2) return@use -1L
+                val nextPos = raf.filePointer + (segLen - 2).toLong()
+                if (nextPos > fileLen) return@use -1L
+                raf.seek(nextPos)
+                segments += 1
+            }
+            -1L
+        }
+        if (sosOffset < 0L) return@runCatching false
+        fileContainsSequenceAfter(file, startOffset = sosOffset, needle = JPEG_EOI_BYTES)
+    }.getOrDefault(false)
+
+    internal fun isCompleteJpegFile(file: File): Boolean {
+        val len = file.length()
+        if (!file.isFile || len < 4L) return false
+        val head = readFileSlice(file, 0L, 2) ?: return false
+        val tail = readFileSlice(file, len - 2L, 2) ?: return false
+        return head[0] == 0xFF.toByte() &&
+            head[1] == 0xD8.toByte() &&
+            tail[0] == 0xFF.toByte() &&
+            tail[1] == 0xD9.toByte()
+    }
+
+    /**
+     * Verifies video container integrity:
+     * - MP4: walks top-level ISO BMFF boxes to confirm `ftyp` and `moov` exist and no box extends past EOF.
+     * - WebM: verifies EBML header magic (`1A 45 DF A3`).
+     */
+    internal fun hasValidVideoContainer(file: File, mimeType: String): Boolean {
+        val len = file.length()
+        if (!file.isFile || len < 4L) return false
+        return when (mimeType) {
+            "video/webm" -> {
+                val head = readFileSlice(file, 0L, 4) ?: return false
+                head.size >= 4 && matchesAt(head, 0, WEBM_EBML_HEADER)
+            }
+            "video/mp4" -> hasCompleteMp4Boxes(file, len)
+            else -> false
+        }
+    }
+
+    private fun hasCompleteMp4Boxes(file: File, fileLen: Long): Boolean = runCatching {
+        if (fileLen < 16L) return@runCatching false
+        RandomAccessFile(file, "r").use { raf ->
+            var offset = 0L
+            var hasFtyp = false
+            var hasMoov = false
+            var boxesWalked = 0
+            val header = ByteArray(8)
+            val extLen = ByteArray(8)
+            while (offset < fileLen && boxesWalked < 4_096) {
+                if (offset + 8L > fileLen) return@use false
+                raf.seek(offset)
+                if (readFullyCount(raf, header) != 8) return@use false
+                val rawSize = readUInt32BE(header, 0)
+                val boxSize = when (rawSize) {
+                    0L -> fileLen - offset
+                    1L -> {
+                        if (offset + 16L > fileLen) return@use false
+                        if (readFullyCount(raf, extLen) != 8) return@use false
+                        readUInt64BE(extLen, 0)
+                    }
+                    else -> rawSize
+                }
+                val minHeader = if (rawSize == 1L) 16L else 8L
+                if (boxSize < minHeader || boxSize > fileLen - offset) return@use false
+                if (matchesAsciiAt(header, 4, "ftyp")) hasFtyp = true
+                if (matchesAsciiAt(header, 4, "moov")) hasMoov = true
+                offset += boxSize
+                boxesWalked += 1
+            }
+            hasFtyp && hasMoov && offset == fileLen
+        }
+    }.getOrDefault(false)
+
+    private fun readFullyCount(raf: RandomAccessFile, buf: ByteArray): Int {
+        var total = 0
+        while (total < buf.size) {
+            val n = raf.read(buf, total, buf.size - total)
+            if (n <= 0) break
+            total += n
+        }
+        return total
+    }
+
+    private fun readUInt64BE(data: ByteArray, offset: Int): Long {
+        val hi = readUInt32BE(data, offset)
+        val lo = readUInt32BE(data, offset + 4)
+        if (hi > Int.MAX_VALUE.toLong()) return -1L
+        return (hi shl 32) or lo
+    }
+
+    private fun readFileSlice(file: File, offset: Long, length: Int): ByteArray? = runCatching {
+        if (length <= 0) return@runCatching ByteArray(0)
+        RandomAccessFile(file, "r").use { raf ->
+            raf.seek(offset)
+            val buf = ByteArray(length)
+            var total = 0
+            while (total < length) {
+                val n = raf.read(buf, total, length - total)
+                if (n <= 0) break
+                total += n
+            }
+            if (total == length) buf else buf.copyOf(total)
+        }
+    }.getOrNull()
+
+    private fun fileContainsSequenceAfter(file: File, startOffset: Long, needle: ByteArray): Boolean {
+        if (needle.size != 2) return false
+        return runCatching {
+            file.inputStream().use { input ->
+                var skipped = 0L
+                while (skipped < startOffset) {
+                    val s = input.skip(startOffset - skipped)
+                    if (s <= 0L) {
+                        if (input.read() < 0) return@use false
+                        skipped += 1L
+                    } else {
+                        skipped += s
+                    }
+                }
+                val buf = ByteArray(8 * 1024)
+                var prev = 0.toByte()
+                var hasPrev = false
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    if (hasPrev && prev == needle[0] && buf[0] == needle[1]) return@use true
+                    for (i in 0 until n - 1) {
+                        if (buf[i] == needle[0] && buf[i + 1] == needle[1]) return@use true
+                    }
+                    prev = buf[n - 1]
+                    hasPrev = true
+                }
+                false
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun matchesAt(data: ByteArray, offset: Int, expected: ByteArray): Boolean {
+        if (offset < 0 || offset + expected.size > data.size) return false
+        for (i in expected.indices) {
+            if (data[offset + i] != expected[i]) return false
+        }
+        return true
+    }
+
+    private fun matchesAsciiAt(data: ByteArray, offset: Int, ascii: String): Boolean {
+        if (offset < 0 || offset + ascii.length > data.size) return false
+        for (i in ascii.indices) {
+            if (data[offset + i] != ascii[i].code.toByte()) return false
+        }
+        return true
+    }
+
+    private fun readUInt32LE(data: ByteArray, offset: Int): Long =
+        (data[offset].toLong() and 0xFFL) or
+            ((data[offset + 1].toLong() and 0xFFL) shl 8) or
+            ((data[offset + 2].toLong() and 0xFFL) shl 16) or
+            ((data[offset + 3].toLong() and 0xFFL) shl 24)
+
+    private fun readUInt32BE(data: ByteArray, offset: Int): Long =
+        ((data[offset].toLong() and 0xFFL) shl 24) or
+            ((data[offset + 1].toLong() and 0xFFL) shl 16) or
+            ((data[offset + 2].toLong() and 0xFFL) shl 8) or
+            (data[offset + 3].toLong() and 0xFFL)
+
+    private val PNG_SIGNATURE = byteArrayOf(
+        0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+    )
+    private val JPEG_EOI_BYTES = byteArrayOf(0xFF.toByte(), 0xD9.toByte())
+    private val WEBM_EBML_HEADER = byteArrayOf(0x1A, 0x45, 0xDF.toByte(), 0xA3.toByte())
 
     fun clearSubmitError() {
         if (_submitUiState.value is DiagnosticSubmitUiState.Failed) {
