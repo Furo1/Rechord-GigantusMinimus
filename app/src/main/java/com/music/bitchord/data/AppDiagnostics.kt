@@ -37,6 +37,10 @@ internal object AppDiagnostics {
     private const val MAX_USB_EVENTS = 64
     private const val MAX_USB_FILE_CHARS = 16 * 1024
     private const val MAX_FEEDBACK_TRACE_CHARS = 128 * 1024
+    internal const val MAX_FULL_REPORT_BYTES = 220_000
+    private const val MAX_PLAYBACK_LOG_CHARS = 64_000
+    private const val RESERVED_PLAYBACK_LOG_BYTES = 32_000
+    private const val MAX_USER_HEADER_BYTES = 6_000
 
     /** A healthy trace is only kept as a comparison: about the last 50 seconds. */
     private const val MAX_HEALTHY_TRACE_CHARS = 48 * 1024
@@ -397,6 +401,190 @@ internal object AppDiagnostics {
             appendLine(sinks)
         }
         append(usbSection())
+    }
+
+    /**
+     * Full diagnostic export for direct developer submission, share sheet, and Save to file:
+     * optional structured user report header + [report] + recent [TrackLog] playback history,
+     * budgeted in UTF-8 bytes so multi-byte titles/notes never push the playback tail past
+     * the upload byte limit, and passed through [redactSensitive].
+     */
+    fun fullReport(
+        context: Context,
+        userReportHeader: String? = null,
+        maxUtf8Bytes: Int = MAX_FULL_REPORT_BYTES,
+    ): String {
+        // Redact before byte-budgeting so truncation can never bisect a secret or grow past the cap.
+        val safeHeader = userReportHeader?.let(::redactSensitive)
+        val safeBase = redactSensitive(report(context).trimEnd())
+        return assembleFullReport(
+            userHeader = safeHeader,
+            diagnosticsBody = safeBase,
+            playbackLogProvider = { budget -> redactSensitive(TrackLog.recentLog(budget)) },
+            maxUtf8Bytes = maxUtf8Bytes,
+        )
+    }
+
+    internal fun assembleFullReport(
+        userHeader: String?,
+        diagnosticsBody: String,
+        playbackLogProvider: (Int) -> String,
+        maxUtf8Bytes: Int = MAX_FULL_REPORT_BYTES,
+    ): String {
+        if (maxUtf8Bytes <= 0) return ""
+        val cleanHeader = userHeader?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { takeUtf8Prefix(it, MAX_USER_HEADER_BYTES) }
+        val headerPrefix = if (cleanHeader != null) "$cleanHeader\n\n" else ""
+        val body = diagnosticsBody.trimEnd()
+        val playbackHeader = "\n\nRecent playback log\n"
+        val initialPlayback = playbackLogProvider(MAX_PLAYBACK_LOG_CHARS).trim()
+        val initialPlaybackSection = if (initialPlayback.isNotEmpty()) playbackHeader + initialPlayback else ""
+
+        val headerBytes = utf8Length(headerPrefix)
+        val bodyBytes = utf8Length(body)
+        val initialPlaybackBytes = utf8Length(initialPlaybackSection)
+        if (headerBytes + bodyBytes + initialPlaybackBytes <= maxUtf8Bytes) {
+            return headerPrefix + body + initialPlaybackSection
+        }
+
+        val truncationMarker = "\n... (diagnostics truncated to fit report limit)"
+        val markerBytes = utf8Length(truncationMarker)
+        val remainingAfterHeader = (maxUtf8Bytes - headerBytes).coerceAtLeast(0)
+        if (remainingAfterHeader == 0) return takeUtf8Prefix(headerPrefix, maxUtf8Bytes)
+
+        val playbackHeaderBytes = utf8Length(playbackHeader)
+        val playbackTargetBytes = if (initialPlayback.isEmpty()) {
+            0
+        } else {
+            val roomLeftByBody = (remainingAfterHeader - bodyBytes - playbackHeaderBytes).coerceAtLeast(0)
+            val reserved = minOf(
+                RESERVED_PLAYBACK_LOG_BYTES,
+                (remainingAfterHeader - playbackHeaderBytes).coerceAtLeast(0),
+            )
+            minOf(
+                utf8Length(initialPlayback),
+                maxOf(reserved, roomLeftByBody),
+                (remainingAfterHeader - playbackHeaderBytes).coerceAtLeast(0),
+            )
+        }
+        val playbackText = if (playbackTargetBytes > 0) {
+            val candidate = if (utf8Length(initialPlayback) <= playbackTargetBytes) {
+                initialPlayback
+            } else {
+                playbackLogProvider(playbackTargetBytes).trim()
+            }
+            takeUtf8Tail(candidate, playbackTargetBytes)
+        } else {
+            ""
+        }
+        val playbackSection = if (playbackText.isNotEmpty()) playbackHeader + playbackText else ""
+        val playbackSectionBytes = utf8Length(playbackSection)
+        val bodyRoomBytes = (remainingAfterHeader - playbackSectionBytes).coerceAtLeast(0)
+        val trimmedBody = trimDiagnosticsBody(body, bodyBytes, bodyRoomBytes, truncationMarker, markerBytes)
+        return headerPrefix + trimmedBody + playbackSection
+    }
+
+    // Keeps both the diagnostic head (Phone/Sound/Crash/Exits) and USB evidence suffix when a large
+    // trace or multi-run log exceeds the byte budget.
+    private fun trimDiagnosticsBody(
+        body: String,
+        bodyBytes: Int,
+        bodyRoomBytes: Int,
+        truncationMarker: String,
+        markerBytes: Int,
+    ): String {
+        if (bodyBytes <= bodyRoomBytes) return body
+        if (bodyRoomBytes <= markerBytes) return takeUtf8Prefix(body, bodyRoomBytes)
+
+        val usbStart = findUsbSectionStart(body)
+        if (usbStart > 0) {
+            val beforeUsb = body.substring(0, usbStart).trimEnd()
+            val usbPart = body.substring(usbStart)
+            val usable = bodyRoomBytes - markerBytes - 2
+            if (usable > 2_000) {
+                val usbBytes = utf8Length(usbPart)
+                val headBytes = utf8Length(beforeUsb)
+                val usbBudget = minOf(usbBytes, maxOf(usable / 3, usable - headBytes))
+                val headBudget = (usable - usbBudget).coerceAtLeast(0)
+                val keptHead = if (headBytes <= headBudget) {
+                    beforeUsb
+                } else {
+                    cutAtLineEnd(takeUtf8Prefix(beforeUsb, headBudget))
+                }
+                val keptUsb = if (usbBytes <= usbBudget) {
+                    usbPart
+                } else {
+                    cutAtLineEnd(takeUtf8Prefix(usbPart, usbBudget))
+                }
+                return "$keptHead$truncationMarker\n\n$keptUsb"
+            }
+        }
+        return cutAtLineEnd(takeUtf8Prefix(body, bodyRoomBytes - markerBytes)) + truncationMarker
+    }
+
+    private fun findUsbSectionStart(body: String): Int {
+        val markers = listOf(
+            "\n\nUSB events from the previous runs\n",
+            "\n\nRecent USB events\n",
+            "\n\nOutput snapshot\n",
+            "\n\nUSB feedback trace",
+        )
+        return markers
+            .map { body.indexOf(it) }
+            .filter { it >= 0 }
+            .minOrNull()
+            ?.plus(2)
+            ?: -1
+    }
+
+    private fun cutAtLineEnd(slice: String): String {
+        val lastNewline = slice.lastIndexOf('\n')
+        return if (lastNewline > 0) slice.substring(0, lastNewline) else slice
+    }
+
+    private fun utf8Length(text: String): Int = text.toByteArray(Charsets.UTF_8).size
+
+    private fun takeUtf8Prefix(text: String, maxBytes: Int): String {
+        if (maxBytes <= 0 || text.isEmpty()) return ""
+        if (utf8Length(text) <= maxBytes) return text
+        val out = StringBuilder(minOf(text.length, maxBytes))
+        var used = 0
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            val count = Character.charCount(cp)
+            val bytes = utf8CharBytes(cp)
+            if (used + bytes > maxBytes) break
+            out.appendCodePoint(cp)
+            used += bytes
+            i += count
+        }
+        return out.toString()
+    }
+
+    private fun takeUtf8Tail(text: String, maxBytes: Int): String {
+        if (maxBytes <= 0 || text.isEmpty()) return ""
+        if (utf8Length(text) <= maxBytes) return text
+        var used = 0
+        var start = text.length
+        while (start > 0) {
+            val cp = text.codePointBefore(start)
+            val count = Character.charCount(cp)
+            val bytes = utf8CharBytes(cp)
+            if (used + bytes > maxBytes) break
+            used += bytes
+            start -= count
+        }
+        val tail = text.substring(start)
+        val newline = tail.indexOf('\n')
+        return if (newline in 0 until tail.length - 1) tail.substring(newline + 1) else tail
+    }
+
+    private fun utf8CharBytes(cp: Int): Int = when {
+        cp <= 0x7F -> 1
+        cp <= 0x7FF -> 2
+        cp <= 0xFFFF -> 3
+        else -> 4
     }
 
     private fun StringBuilder.section(title: String, text: () -> String) {

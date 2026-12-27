@@ -1343,16 +1343,25 @@ internal fun SettingsDiagnosticsSection(
     search: SettingsSearch,
 ) {
     val context = LocalContext.current
+    val sendTitle = stringResource(R.string.send_diagnostic_report)
+    val sendSubtitle = stringResource(R.string.send_diagnostic_report_subtitle)
+    val shareTitle = stringResource(R.string.share_diagnostic_log)
+    val shareSubtitle = stringResource(R.string.share_diagnostic_log_subtitle)
     val exportTitle = stringResource(R.string.export_diagnostic_log)
+    val exportSubtitle = stringResource(R.string.export_diagnostic_log_subtitle)
     val reportError = stringResource(R.string.diagnostic_report_error)
+    val shareError = stringResource(R.string.diagnostic_share_error)
+    val canSubmit = remember { com.music.bitchord.data.DiagnosticLogSharer.canSubmitToDeveloper() }
+    var showSendDialog by rememberSaveable { mutableStateOf(false) }
+    var sharingLog by remember { mutableStateOf(false) }
     val diagnosticsScope = rememberCoroutineScope()
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) diagnosticsScope.launch {
-            com.music.bitchord.playback.diagnostics.PlaybackTimeline.shared.noteStatus()
             val result = withContext(Dispatchers.IO) {
                 runCatching {
+                    val report = com.music.bitchord.data.DiagnosticLogSharer.buildFullReport(context)
                     checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use {
-                        it.write(AppDiagnostics.report(context))
+                        it.write(report)
                     }
                 }
             }
@@ -1360,16 +1369,52 @@ internal fun SettingsDiagnosticsSection(
         }
     }
     SearchableSettingsGroup(search, header = stringResource(R.string.diagnostics)) {
-        row(exportTitle, "crash", "logs", "usb", "dac", "feedback", "trace", "diagnostics") {
+        if (canSubmit) {
+            row(sendTitle, "send", "report", "bug", "discord", "crash", "logs", "usb", "dac", "feedback", "diagnostics") {
+                SettingsRow(
+                    icon = SfIcons.CloudUpload,
+                    title = sendTitle,
+                    subtitle = sendSubtitle,
+                    onClick = { showSendDialog = true },
+                )
+            }
+        }
+        row(shareTitle, "share", "send", "bug", "crash", "logs", "usb", "dac", "feedback", "trace", "diagnostics") {
+            SettingsRow(
+                icon = SfIcons.Share,
+                title = shareTitle,
+                subtitle = shareSubtitle,
+                enabled = !sharingLog,
+                onClick = {
+                    if (sharingLog) return@SettingsRow
+                    sharingLog = true
+                    diagnosticsScope.launch {
+                        val result = com.music.bitchord.data.DiagnosticLogSharer.shareDiagnosticLog(
+                            context = context,
+                            chooserTitle = shareTitle,
+                        )
+                        sharingLog = false
+                        if (result.isFailure) {
+                            Toast.makeText(context, shareError, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
+            )
+        }
+        row(exportTitle, "save", "export", "file", "crash", "logs", "usb", "dac", "feedback", "trace", "diagnostics") {
             SettingsRow(
                 icon = SfIcons.Download,
                 title = exportTitle,
+                subtitle = exportSubtitle,
                 onClick = {
-                    runCatching { export.launch("rechord-diagnostics.txt") }
+                    runCatching { export.launch(com.music.bitchord.data.DiagnosticLogSharer.diagnosticFileName()) }
                         .onFailure { Toast.makeText(context, reportError, Toast.LENGTH_SHORT).show() }
                 },
             )
         }
+    }
+    if (showSendDialog) {
+        SendDiagnosticReportDialog(onDismiss = { showSendDialog = false })
     }
 }
 
