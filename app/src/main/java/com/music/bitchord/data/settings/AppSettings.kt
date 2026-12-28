@@ -147,13 +147,13 @@ enum class UsbCompatibilityMode {
 
 /** USB isochronous transfer queue profile for Direct USB DACs. */
 enum class UsbBufferProfile {
-    /** 16 ms bus queue, 8 transfers, adaptive depth up to 255 packets. */
+    /** 30 ms bus queue, 15 transfers: about the most a DAC can have in flight. */
     BALANCED,
 
     /** Shorter 8 ms bus queue for faster seek/pause response. */
     LOW_LATENCY,
 
-    /** Fewer, larger transfers (4x4 ms) for lower CPU wakeups and battery use. */
+    /** Fewer, larger transfers (7x4 ms) for lower CPU wakeups and battery use. */
     LOW_CPU,
 }
 
