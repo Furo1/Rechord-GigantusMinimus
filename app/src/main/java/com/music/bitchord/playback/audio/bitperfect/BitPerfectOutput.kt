@@ -1315,6 +1315,17 @@ internal object BitPerfectOutput {
         if (pause) onDirectUsbDetached?.invoke()
     }
 
+    /**
+     * Android can tell of a lost output before the stream or USB does: a held DAC that is no
+     * longer listed is gone. Without this the pause for the lost output comes before the wait.
+     */
+    fun noteHeldDacGone(context: Context) {
+        val held = synchronized(this) { directClaimLocked() } ?: return
+        // No answer is not an unplug.
+        val listed = runCatching { UsbDirectDevices.manager(context)?.deviceList?.values }.getOrNull() ?: return
+        if (listed.none { it.deviceId == held.deviceId }) onDirectUsbDeviceLost(held.deviceId)
+    }
+
     /** The DAC a Direct USB open is claiming, which nothing else shows until it has succeeded. */
     private class DirectClaim(val deviceId: Int, val usbIds: String)
     private var openingDirect: DirectClaim? = null
