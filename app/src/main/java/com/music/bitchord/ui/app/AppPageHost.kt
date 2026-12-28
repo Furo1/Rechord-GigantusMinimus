@@ -58,7 +58,6 @@ import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.EntityType
 import com.music.bitchord.data.model.HomeSections
 import com.music.bitchord.data.model.HomeShelf
-import com.music.bitchord.data.model.MoodGenre
 import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.SearchHistoryEntity
 import com.music.bitchord.data.model.ShelfItem
@@ -68,6 +67,8 @@ import com.music.bitchord.data.model.TopPickKind
 import com.music.bitchord.data.model.TrackMutationTarget
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.UserPlaylist
+import com.music.bitchord.data.model.isMatchPending
+import com.music.bitchord.data.model.isUnresolvedSpotify
 import com.music.bitchord.data.model.resolveMutationTarget
 import com.music.bitchord.data.model.withoutVideos
 import com.music.bitchord.data.settings.AppSettings
@@ -127,9 +128,11 @@ import com.music.bitchord.ui.screens.MixesScreen
 import com.music.bitchord.ui.screens.MoodGenrePlaylistsScreen
 import com.music.bitchord.ui.screens.MoodGridPage
 import com.music.bitchord.ui.screens.ReplayYearBadge
+import com.music.bitchord.ui.screens.SearchElsewhere
 import com.music.bitchord.ui.screens.SearchScreen
 import com.music.bitchord.ui.screens.SegmentedControl
 import com.music.bitchord.ui.screens.SettingsChoicePage
+import com.music.bitchord.ui.screens.SettingsChoiceKind
 import com.music.bitchord.ui.screens.SettingsScreen
 import com.music.bitchord.ui.screens.SourcesScreen
 import com.music.bitchord.ui.screens.SpotifyLibraryScreen
@@ -173,7 +176,6 @@ internal fun AppPageHost(
     detailActiveShelf: HomeShelf?,
     localRootPage: DetailPage?,
     activeLocalPage: DetailPage?,
-    selectedMoodGenre: MoodGenre?,
     refreshing: Set<MainViewModel.Feed>,
     homePull: PullToRefreshState,
     explorePull: PullToRefreshState,
@@ -206,12 +208,13 @@ internal fun AppPageHost(
         GlassMotion.nav.moved()
     }
     val stackDepth = navigator.entries.count { it.route !is AppRoute.ArtistShelf } + detailStack.size
+    val target = when {
+        visibleEntry != null -> AppDestination.Route(visibleEntry, depth = stackDepth)
+        detail != null -> AppDestination.Release(detail.browseId, depth = stackDepth)
+        else -> AppDestination.Tab(shell.selectedTab)
+    }
     AnimatedContent(
-        targetState = when {
-            visibleEntry != null -> AppDestination.Route(visibleEntry, depth = stackDepth)
-            detail != null -> AppDestination.Release(detail.browseId, depth = stackDepth)
-            else -> AppDestination.Tab(shell.selectedTab)
-        },
+        targetState = target,
         contentKey = { it.key },
         transitionSpec = { pageTransitionSpec(reducePlayerMotion) },
         modifier = mainContentModifier(
@@ -244,10 +247,14 @@ internal fun AppPageHost(
                 shell.detailListStates.getOrPut(key) { LazyListState() }
             }
         }
-        val shelfKey = navigator.visibleEntry(detailStack.size)
-            ?.takeIf { it.route is AppRoute.ArtistShelf }
-            ?.let { AppDestination.Route(it).key }
-            .orEmpty()
+        val nonShelfRouteCount = navigator.entries.count { it.route !is AppRoute.ArtistShelf }
+        val shelfEntry = matchingArtistShelfEntry(
+            destination = destination.withDepthOf(target),
+            visibleEntry = navigator.visibleEntry(detailStack.size),
+            nonShelfRouteCount = nonShelfRouteCount,
+        )
+        val destinationActiveShelf = (shelfEntry?.route as? AppRoute.ArtistShelf)?.shelf
+        val shelfKey = shelfEntry?.let { AppDestination.Route(it).key }.orEmpty()
         val pageShelfGridState = remember(shelfKey) {
             if (shelfKey.isEmpty()) null else shell.artistShelfGridStates.getOrPut(shelfKey) { LazyGridState() }
         }
@@ -273,7 +280,6 @@ internal fun AppPageHost(
                     windowHeight = windowHeight,
                     signedIn = signedIn,
                     account = account,
-                    selectedMoodGenre = selectedMoodGenre,
                     refreshing = refreshing,
                     explorePull = explorePull,
                     listPadding = listPadding,
@@ -294,7 +300,7 @@ internal fun AppPageHost(
                     windowHeight = windowHeight,
                     signedIn = signedIn,
                     activeLocalPage = activeLocalPage,
-                    detailActiveShelf = detailActiveShelf,
+                    detailActiveShelf = destinationActiveShelf,
                     pageDetailListState = pageDetailListState,
                     artistShelfGridState = pageShelfGridState,
                     artistShelfListState = pageShelfListState,
@@ -350,7 +356,6 @@ private fun AppRoutePage(
     windowHeight: Dp,
     signedIn: Boolean,
     account: Account?,
-    selectedMoodGenre: MoodGenre?,
     refreshing: Set<MainViewModel.Feed>,
     explorePull: PullToRefreshState,
     listPadding: PaddingValues,
@@ -443,7 +448,6 @@ private fun AppRoutePage(
             shell = shell,
             viewModel = viewModel,
             actions = actions,
-            selectedMoodGenre = selectedMoodGenre,
             refreshing = MainViewModel.Feed.EXPLORE in refreshing,
             explorePull = explorePull,
             listPadding = listPadding,
@@ -514,7 +518,6 @@ private fun ExploreRoutePage(
     shell: AppShellState,
     viewModel: MainViewModel,
     actions: AppPlaybackActions,
-    selectedMoodGenre: MoodGenre?,
     refreshing: Boolean,
     explorePull: PullToRefreshState,
     listPadding: PaddingValues,
@@ -522,6 +525,9 @@ private fun ExploreRoutePage(
     val exploreState by viewModel.explore.collectAsStateWithLifecycle()
     val exploreReleases by viewModel.exploreReleases.collectAsStateWithLifecycle()
     val moodGenreShelves by viewModel.moodGenreShelves.collectAsStateWithLifecycle()
+    // Straight from the view model: this page is still drawn while it fades out,
+    // when Explore is no longer on the stack of the tab on screen.
+    val selectedMoodGenre by viewModel.selectedMoodGenre.collectAsStateWithLifecycle()
     selectedMoodGenre?.let { category ->
         MoodGenrePlaylistsScreen(
             title = category.title,
@@ -693,6 +699,41 @@ private fun AppReleaseDetailPage(
                         },
                     )
                 }
+            } else if (clicked?.isMatchPending == true && SpotifySnapshotCache.isSpotifyPlaylist(page.browseId)) {
+                if (ListenTogether.state.value.controlsLocked) {
+                    actions.refusedByHost()
+                } else {
+                    val expectedGen = ++shell.playRequestGeneration
+                    val expectedBrowseId = page.browseId
+                    viewModel.retrySpotifyTrackMatch(expectedBrowseId, clicked) { result ->
+                        if (shell.playRequestGeneration != expectedGen ||
+                            viewModel.detailStack.value.lastOrNull()?.browseId != expectedBrowseId ||
+                            ListenTogether.state.value.controlsLocked
+                        ) {
+                            return@retrySpotifyTrackMatch
+                        }
+                        result.fold(
+                            onSuccess = { matched ->
+                                if (matched != null) {
+                                    val latestSongs = (viewModel.takePlaybackContext(expectedBrowseId)?.songs as? UiState.Success)
+                                        ?.data
+                                        .orEmpty()
+                                    val matchedIndex = latestSongs.indexOfFirst { it.videoId == matched.videoId }
+                                    if (matchedIndex >= 0) {
+                                        playDetailSongs(latestSongs, matchedIndex)
+                                    } else {
+                                        playDetailSongs(listOf(matched), 0)
+                                    }
+                                } else {
+                                    shell.showQueueNotice(context.getString(R.string.match_retry_not_found))
+                                }
+                            },
+                            onFailure = {
+                                shell.showQueueNotice(context.getString(R.string.failed))
+                            },
+                        )
+                    }
+                }
             } else {
                 playDetailSongs(songs, index)
             }
@@ -700,15 +741,95 @@ private fun AppReleaseDetailPage(
         onSongLongPress = { shell.openSongMenu(withAlbum(it)) },
         onSongSwipe = { actions.onSongSwipe(withAlbum(it)) },
         onPlay = { songs ->
-            if (songs.isNotEmpty()) {
+            val playableIndex = firstPlayableDetailIndex(songs, shuffle = false)
+            if (playableIndex != null) {
                 QueueShuffle.disableForNextQueue()
-                playDetailSongs(songs, 0)
+                playDetailSongs(songs, playableIndex)
+            } else {
+                val pending = songs.firstOrNull { it.isMatchPending }
+                if (pending != null && SpotifySnapshotCache.isSpotifyPlaylist(page.browseId)) {
+                    if (ListenTogether.state.value.controlsLocked) {
+                        actions.refusedByHost()
+                    } else {
+                        val expectedGen = ++shell.playRequestGeneration
+                        val expectedBrowseId = page.browseId
+                        viewModel.retrySpotifyTrackMatch(expectedBrowseId, pending) { result ->
+                            if (shell.playRequestGeneration != expectedGen ||
+                                viewModel.detailStack.value.lastOrNull()?.browseId != expectedBrowseId ||
+                                ListenTogether.state.value.controlsLocked
+                            ) {
+                                return@retrySpotifyTrackMatch
+                            }
+                            result.fold(
+                                onSuccess = { matched ->
+                                    if (matched != null) {
+                                        QueueShuffle.disableForNextQueue()
+                                        val latestSongs = (viewModel.takePlaybackContext(expectedBrowseId)?.songs as? UiState.Success)
+                                            ?.data
+                                            .orEmpty()
+                                        val matchedIndex = latestSongs.indexOfFirst { it.videoId == matched.videoId }
+                                        if (matchedIndex >= 0) {
+                                            playDetailSongs(latestSongs, matchedIndex)
+                                        } else {
+                                            playDetailSongs(listOf(matched), 0)
+                                        }
+                                    } else {
+                                        shell.showQueueNotice(context.getString(R.string.match_retry_not_found))
+                                    }
+                                },
+                                onFailure = {
+                                    shell.showQueueNotice(context.getString(R.string.failed))
+                                },
+                            )
+                        }
+                    }
+                }
             }
         },
         onShuffle = { songs ->
-            if (songs.isNotEmpty()) {
+            val playableIndex = firstPlayableDetailIndex(songs, shuffle = true)
+            if (playableIndex != null) {
                 QueueShuffle.enableForNextQueue()
-                playDetailSongs(songs, songs.indices.random())
+                playDetailSongs(songs, playableIndex)
+            } else {
+                val pending = songs.filter { it.isMatchPending }.randomOrNull()
+                if (pending != null && SpotifySnapshotCache.isSpotifyPlaylist(page.browseId)) {
+                    if (ListenTogether.state.value.controlsLocked) {
+                        actions.refusedByHost()
+                    } else {
+                        val expectedGen = ++shell.playRequestGeneration
+                        val expectedBrowseId = page.browseId
+                        viewModel.retrySpotifyTrackMatch(expectedBrowseId, pending) { result ->
+                            if (shell.playRequestGeneration != expectedGen ||
+                                viewModel.detailStack.value.lastOrNull()?.browseId != expectedBrowseId ||
+                                ListenTogether.state.value.controlsLocked
+                            ) {
+                                return@retrySpotifyTrackMatch
+                            }
+                            result.fold(
+                                onSuccess = { matched ->
+                                    if (matched != null) {
+                                        QueueShuffle.enableForNextQueue()
+                                        val latestSongs = (viewModel.takePlaybackContext(expectedBrowseId)?.songs as? UiState.Success)
+                                            ?.data
+                                            .orEmpty()
+                                        val matchedIndex = latestSongs.indexOfFirst { it.videoId == matched.videoId }
+                                        if (matchedIndex >= 0) {
+                                            playDetailSongs(latestSongs, matchedIndex)
+                                        } else {
+                                            playDetailSongs(listOf(matched), 0)
+                                        }
+                                    } else {
+                                        shell.showQueueNotice(context.getString(R.string.match_retry_not_found))
+                                    }
+                                },
+                                onFailure = {
+                                    shell.showQueueNotice(context.getString(R.string.failed))
+                                },
+                            )
+                        }
+                    }
+                }
             }
         },
         onSectionItemClick = { item ->
@@ -806,6 +927,20 @@ private fun AppReleaseDetailPage(
             null
         },
     )
+}
+
+internal fun firstPlayableDetailIndex(
+    songs: List<Song>,
+    shuffle: Boolean,
+    randomIndex: (Int) -> Int = { kotlin.random.Random.nextInt(it) },
+): Int? {
+    if (songs.isEmpty()) return null
+    if (!shuffle) {
+        return songs.indexOfFirst { !it.isUnresolvedSpotify }.takeIf { it >= 0 }
+    }
+    val resolvedIndices = songs.indices.filter { !songs[it].isUnresolvedSpotify }
+    if (resolvedIndices.isEmpty()) return null
+    return resolvedIndices[randomIndex(resolvedIndices.size).coerceIn(resolvedIndices.indices)]
 }
 
 private fun playDetailPageSongs(
@@ -1216,6 +1351,7 @@ private fun SearchTabContent(
                 )
             }
         },
+        searchElsewhere = searchElsewhere(localOnly, searchSource, actions::onSearchSourceChange),
         searchingLibrary = localOnly || searchSource == SearchSource.LIBRARY,
         libraryResults = libraryResults,
         searchingAddons = !localOnly && searchSource == SearchSource.ADDONS,
@@ -1326,6 +1462,25 @@ private fun LibraryTabContent(
         favoriteLocalArtists = favoriteLocalArtistItems,
         localOnly = localOnly,
     )
+}
+
+/**
+ * The page switcher keeps the destination a page was first shown as, and with
+ * it that depth. Another tab can hold the same page at another depth, so the
+ * page on screen takes its depth from [target]; one on its way out keeps its own.
+ */
+internal fun AppDestination.withDepthOf(target: AppDestination): AppDestination =
+    if (this == target) target else this
+
+internal fun matchingArtistShelfEntry(
+    destination: AppDestination,
+    visibleEntry: com.music.bitchord.ui.navigation.RouteEntry?,
+    nonShelfRouteCount: Int = 0,
+): com.music.bitchord.ui.navigation.RouteEntry? {
+    val release = destination as? AppDestination.Release ?: return null
+    val shelfRoute = visibleEntry?.route as? AppRoute.ArtistShelf ?: return null
+    val expectedDepth = nonShelfRouteCount + visibleEntry.detailDepth
+    return visibleEntry.takeIf { shelfRoute.browseId == release.browseId && release.depth == expectedDepth }
 }
 
 internal fun isSettingsOrIntegrationRoute(route: AppRoute?): Boolean = when (route) {
@@ -1480,7 +1635,7 @@ internal fun SettingsAndIntegrationRoute(
                 onListenTogether = { navigator.push(AppRoute.ListenTogether) },
                 onWearOs = { navigator.push(AppRoute.WearOs) },
                 onSpotifyCanvasAuth = { showSpotifyCanvasAuth = true },
-                onAppLanguage = { showAppLanguage = true },
+                onAppLanguage = { navigator.push(AppRoute.SettingsChoice(SettingsChoiceKind.APP_LANGUAGE)) },
                 onEditSignatureApi = { editingSignatureApi = true },
                 onOpenAudioPipeline = { showAudioPipeline = true },
                 onConfirmJioSaavn = { confirmJioSaavn = true },
@@ -1892,4 +2047,17 @@ internal fun AnimatedContentTransitionScope<AppDestination>.pageTransitionSpec(
             targetContentZIndex = 0f,
         )
     }
+}
+
+/** Where a search that found nothing here can be tried instead; nowhere in Local only. */
+@Composable
+private fun searchElsewhere(
+    localOnly: Boolean,
+    source: SearchSource,
+    onSourceChange: (SearchSource) -> Unit,
+): SearchElsewhere? {
+    if (localOnly) return null
+    val other = if (source == SearchSource.YOUTUBE) SearchSource.LIBRARY else SearchSource.YOUTUBE
+    val name = stringResource(if (other == SearchSource.LIBRARY) R.string.library else R.string.search_source_youtube)
+    return SearchElsewhere(stringResource(R.string.search_in_source, name)) { onSourceChange(other) }
 }
