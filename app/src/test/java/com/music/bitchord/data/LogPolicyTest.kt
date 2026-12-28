@@ -36,7 +36,6 @@ class LogPolicyTest {
         AppDiagnostics.recordPlayback("play")
         AppDiagnostics.recordMemory("memory fine")
         AppDiagnostics.recordPlayback("DAC held through the pause")
-        AppDiagnostics.recordPlayback("app swiped away", urgent = true)
     }
 
     @Test
@@ -45,6 +44,18 @@ class LogPolicyTest {
         healthyRun()
         assertFalse(file.exists())
         assertTrue("a report still has the steps", AppDiagnostics.runText().contains("DAC held through the pause"))
+    }
+
+    @Test
+    fun theProductionAppSavesItsStepsBeforeAndroidMayCloseIt() {
+        build(preview = false)
+        healthyRun()
+        AppDiagnostics.recordPlayback("pause", urgent = true)
+        assertTrue(file.readText().contains("DAC held through the pause"))
+        AppDiagnostics.recordPlayback("seek")
+        assertFalse("an ordinary step waits for the next urgent one", file.readText().contains("seek"))
+        AppDiagnostics.recordPlayback("status", urgent = true)
+        assertTrue(file.readText().contains("seek"))
     }
 
     @Test

@@ -82,14 +82,17 @@ internal class PlaybackTimeline(
         log("playback service stopped", true)
     }
 
-    /** One line with the state of everything, written while playing and before an export. */
+    /**
+     * One line with the state of everything, written while playing and before an export. Saved at
+     * once, so that a long stretch of playback is not lost when Android closes the app.
+     */
     fun noteStatus() {
         val now = player ?: return
         runCatching {
             log(
                 "status: ${if (now.isPlaying) "playing" else "not playing"} ${track(now.currentMediaItem)} at " +
                     "${seconds(now.currentPosition)}, ${now.totalBufferedDuration / 1_000} s ready, ${surroundings()}",
-                false,
+                true,
             )
         }
     }

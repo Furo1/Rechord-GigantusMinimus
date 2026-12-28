@@ -138,7 +138,7 @@ internal object AppDiagnostics {
 
     private fun requestSave(urgent: Boolean) {
         val store = runs ?: return
-        if (!policy.maySave()) return
+        if (!policy.maySave(urgent)) return
         if (urgent) {
             runOffThread(Runnable { store.save(runText()) })
         } else if (savePending.compareAndSet(false, true)) {
