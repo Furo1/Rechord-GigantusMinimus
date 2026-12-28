@@ -8,7 +8,7 @@ globs: "app/src/main/java/com/music/bitchord/playback/**/*.kt, app/src/main/cpp/
 - **USB & DAP Bit-Perfect Routing:**
   - Keep **Android 14+ USB** (`USB_ANDROID`) default on API 34+ without silently hijacking into exclusive `USB_DIRECT`.
   - Distinguish physical USB unplugs from kernel driver handoffs (no 3 s detach stall) and remember canceled USB permission prompts per attachment.
-  - A DAC that drops off USB while Direct USB plays is waited for in silence for 3 s (`DacReturnWindow`), then playback pauses once; never let that audio reach the phone speaker, and never wait after a pause by the listener or another app.
+  - A DAC that drops off USB while Direct USB plays is waited for in silence for 3 s (`DacReturnWindow`; once it is back, longer for Android's USB permission), then playback pauses once; never let that audio reach the phone speaker, and never wait after a pause by the listener or another app.
   - Keep `DirectAudioTrackTransport` pinned-device-free on DAP HALs rejecting post-build `setPreferredDevice`; preserve monotonic `playedFrames()` across EOS/rate-switch drains.
 - **Volume Ownership (`DacMemory` / `VolumeKind`):**
   - ReChord volume controls Direct USB (saved per-DAC level, else **40%**; save only listener-set levels, one per `VolumeKind`; software fallback still reports **100 / 100 · Bit-Perfect**) and the Android 14+ bit-perfect mixer (`ANDROID_MIXER`, seeded directly from Android's live `STREAM_MUSIC` level — `100%` = unity bit-exact, never ReChord's `60%` default).

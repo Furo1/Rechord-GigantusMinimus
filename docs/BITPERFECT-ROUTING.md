@@ -104,8 +104,8 @@ At most 8 per track, and all within the 7 s limit (`UsbRetryPolicy.BUDGET_MS`). 
 
 A loose cable or a DAC that restarts itself is often back at once. `DacReturnWindow` waits for it when Direct USB was playing and nobody had paused it:
 
-- The stream stays on the bit-perfect sink in silence, so nothing reaches the phone speaker. It waits up to 3 s for a DAC with the same vendor and product id (the device id changes) that ReChord may use, and 0.5 s more for it to settle. Then it claims the DAC and plays on from the last frame heard.
-- A DAC that needs its USB permission again counts as gone. Android forgets the permission at a real replug unless the listener ticked "always" in its dialog.
+- The stream stays on the bit-perfect sink in silence, so nothing reaches the phone speaker. It waits up to 3 s for a DAC with the same vendor and product id (the device id changes) and 0.5 s more for it to settle. A DAC that is back in time also gets the seconds the listener may need to answer Android's question about it (at most 7 s of silence in all, `UsbRetryPolicy.BUDGET_MS`). Then it claims the DAC and plays on from the last frame heard.
+- Android forgets the USB permission at a real replug. With several apps for the DAC and none set as its default, it asks which one to open at every replug, and the permission comes with the listener's answer. Without one in time the wait ends and playback pauses.
 - Without the DAC in time, playback pauses once, as for any unplug, and the pause is logged.
 - A DAC may return 3 times in a row. 10 s of steady playback gives the count back.
 - A pause, a stop, another output, or another app taking the audio ends the wait. A change of mode ends it too, and pauses when the DAC is still away.
