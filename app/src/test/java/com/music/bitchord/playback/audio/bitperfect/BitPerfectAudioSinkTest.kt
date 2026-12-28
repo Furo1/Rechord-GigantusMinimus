@@ -822,6 +822,90 @@ class BitPerfectAudioSinkTest {
         assertEquals(1, loss.fake.opened.size)
     }
 
+    private fun usbLines() = com.music.bitchord.data.AppDiagnostics.usbSection(includePrevious = false)
+        .substringAfter("Recent USB events\n", "").substringBefore("\n\n")
+
+    private fun timeline() = com.music.bitchord.data.AppDiagnostics.runText().substringAfter("Playback\n")
+
+    @Test
+    fun aHealthySessionWritesNoLogLine() {
+        com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
+        val file = java.io.File.createTempFile("usb", ".txt").apply { delete() }
+        try {
+            com.music.bitchord.data.AppDiagnostics.configureUsbStore(file)
+            val before = timeline()
+            var now = 1_000L
+            val outputs = FakeOutputs().apply { driver = BitPerfectDriver.USB_DIRECT }
+            val sink = BitPerfectAudioSink(outputs) { now }
+            fun playSome(rate: Int, atUs: Long) {
+                sink.configure(config(format(rate = rate)))
+                sink.play()
+                assertTrue(sink.handleBuffer(pcm16(441), atUs, 1))
+                now += 900L // A rate change takes this long on some DACs, and half of it is wanted silence.
+                outputs.opened.last().advance(441L)
+                sink.tick()
+            }
+            playSome(44_100, 0)
+            sink.pause()
+            now += 5_000L
+            sink.play()
+            sink.flush()
+            playSome(44_100, 1_000_000)
+            sink.flush()
+            playSome(96_000, 2_000_000)
+            assertEquals(2, outputs.opened.size)
+            sink.pause()
+            sink.tick()
+            now += BitPerfectAudioSink.IDLE_RELEASE_MS + 1_000L
+            sink.tick()
+            assertTrue(outputs.opened.last().released)
+            assertEquals("", usbLines())
+            assertEquals(before, timeline())
+            assertFalse(file.exists())
+        } finally {
+            file.delete()
+            com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
+        }
+    }
+
+    @Test
+    fun aChangedSettingIsNotLoggedAsAFaultAndARealFaultIs() {
+        com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
+        try {
+            val outputs = FakeOutputs().apply { dacBits = 16 }
+            val router = BitPerfectRoutingSink(RecordingSink(), BitPerfectAudioSink(outputs))
+            router.configure(config(format()))
+            router.play()
+            assertTrue(router.handleBuffer(pcm16(10), 0, 1))
+            outputs.policyCurrent = false
+            router.getCurrentPositionUs(false)
+            assertFalse(router.isBitPerfect)
+            assertEquals("", usbLines())
+
+            val faulty = FakeOutputs().apply { driver = BitPerfectDriver.USB_DIRECT }
+            val sink = BitPerfectAudioSink(faulty)
+            sink.configure(config(format()))
+            sink.play()
+            assertTrue(sink.handleBuffer(pcm16(441), 0, 1))
+            faulty.opened.single().fault = TransportFailure(FailureKind.IO, "transfer")
+            sink.tick()
+            assertTrue(usbLines().contains("Exclusive output fault: kind=IO, USB_DIRECT"))
+        } finally {
+            com.music.bitchord.data.AppDiagnostics.resetUsbForTest()
+        }
+    }
+
+    @Test
+    fun onlyADacGivenToAnotherAppIsNotedInTheTimeline() {
+        fun notes() = Regex("DAC let go after \\d+ ms: another app has the audio, USB_DIRECT").findAll(timeline()).count()
+        val before = notes()
+        val kept = playThenLose(BitPerfectDriver.USB_DIRECT)
+        kept.runTo(1_000)
+        assertEquals(before, notes())
+        kept.runTo(FocusHandoff.BRIEF_HOLD_MS + 50)
+        assertEquals(before + 1, notes())
+    }
+
     @Test
     fun aLongerLossGivesTheUsbDacUpWithoutAnotherTick() {
         val loss = playThenLose(BitPerfectDriver.USB_DIRECT)

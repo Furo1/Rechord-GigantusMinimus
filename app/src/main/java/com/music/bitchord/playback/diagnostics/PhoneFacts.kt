@@ -49,7 +49,9 @@ internal object PhoneFacts {
         val process = ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState)
         val heat = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) power?.currentThermalStatus else null
         return "screen ${if (power?.isInteractive == false) "off" else "on"}, " +
-            "${display?.refreshRate?.roundToInt() ?: "?"} Hz, importance ${process.importance}, thermal ${heat ?: "?"}"
+            "${display?.refreshRate?.roundToInt() ?: "?"} Hz, importance ${process.importance}, thermal ${heat ?: "?"}" +
+            (if (power?.isPowerSaveMode == true) ", battery saver on" else "") +
+            if (power?.isIgnoringBatteryOptimizations(context.packageName) == false) ", not exempt from battery limits" else ""
     }
 
     /** What Android lets the app do right now: its rank among processes, and the service that keeps it running. */

@@ -5,6 +5,7 @@ import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.audio.bitperfect.route.RoutePlan
 import com.music.bitchord.playback.audio.bitperfect.route.RouteSkip
 import com.music.bitchord.playback.audio.bitperfect.route.RouteStep
+import com.music.bitchord.playback.audio.bitperfect.usb.UsbSessionTally
 import com.music.bitchord.playback.audio.bitperfect.usb.UsbdacSessionHost
 import dev.usbdac.DacException
 
@@ -169,7 +170,8 @@ internal object OutputDiagnostics {
         blockReason: DirectUsbBlockReason? = BitPerfectOutput.directUsbBlockReason.value,
         dolbyAtmos: Boolean = AppSettings.dolbyAtmos.value,
     ): String {
-        if (opens.isEmpty() && failures.isEmpty() && blockReason == null && !dolbyAtmos) return ""
+        val streams = UsbSessionTally.process.summary()
+        if (opens.isEmpty() && failures.isEmpty() && blockReason == null && !dolbyAtmos && streams.isEmpty()) return ""
         return buildString {
             if (opens.isNotEmpty()) {
                 append("opens: ").append(opens.entries.sortedBy { it.key }.joinToString(", ") { "${it.key} ${it.value}" })
@@ -187,6 +189,10 @@ internal object OutputDiagnostics {
             lastPassedOver?.let {
                 if (isNotEmpty()) append('\n')
                 append("last passed over: ").append(it)
+            }
+            if (streams.isNotEmpty()) {
+                if (isNotEmpty()) append('\n')
+                append(streams)
             }
             blockReason?.let {
                 if (isNotEmpty()) append('\n')
@@ -265,6 +271,7 @@ internal object OutputDiagnostics {
 
     @Synchronized
     internal fun resetForTest() {
+        UsbSessionTally.process.reset()
         normalWithDac.clear()
         opens.clear()
         failures.clear()

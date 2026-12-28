@@ -183,6 +183,7 @@ internal class UsbdacDirectTransport private constructor(
     @Volatile private var closed = false
     @Volatile private var parked = false
     private val streamClosed = AtomicBoolean(false)
+    private val streamEndNoted = AtomicBoolean(false)
     private val reportedStandardStreamFailure = AtomicBoolean(false)
 
     @Volatile private var playing = false
@@ -211,7 +212,12 @@ internal class UsbdacDirectTransport private constructor(
     private var lastReportedLost = 0L
     private var lostTotalReportedAtMs: Long? = null
     private val losses = UsbLossSummary()
-    private var lastReportedStalls = 0L
+    private var seenStalls = 0L
+    private var stallReportedAtMs: Long? = null
+    private val feedGap = UsbFeedGap()
+
+    /** What the phone was doing, and when that was asked. */
+    @Volatile private var phoneState: Pair<Long, String>? = null
 
     // Native DSD wire-word accumulator: DacStream.write expects multiples of channels * subslotBytes.
     private val nativeDsdWordBytes = if (dsdMode == DsdTransportMode.NATIVE_DSD) {
@@ -370,12 +376,14 @@ internal class UsbdacDirectTransport private constructor(
     }
 
     private fun noteFed() {
-        if (feedReported || !playing) return
+        if (!playing) return
         val now = SystemClock.elapsedRealtime()
+        feedGap.fed(now)
+        if (feedReported) return
         if (feedStartedAtMs == 0L) {
             feedStartedAtMs = now
         } else {
-            maxFeedGapMs = maxOf(maxFeedGapMs, now - lastFedAtMs)
+            if (lastFedAtMs > 0L) maxFeedGapMs = maxOf(maxFeedGapMs, now - lastFedAtMs)
         }
         lastFedAtMs = now
         if (now - feedStartedAtMs < FEED_WATCH_MS) return
@@ -387,6 +395,12 @@ internal class UsbdacDirectTransport private constructor(
                     "startMs=${feedStartedAtMs - openedAtMs}",
             )
         }
+    }
+
+    /** A pause, a seek or the end of the track is not a late feed. */
+    private fun feedingStopped() {
+        lastFedAtMs = 0L
+        feedGap.idle(SystemClock.elapsedRealtime())
     }
 
     private fun writeNativeDsdWordAligned(input: ByteBuffer, staging: ByteBuffer): Int {
@@ -438,6 +452,7 @@ internal class UsbdacDirectTransport private constructor(
     override fun pause() {
         if (closed || parked) return
         playing = false
+        feedingStopped()
         backgroundGuardsWanted = false
         UsbdacWakeLock.release(generation)
         UsbdacSilentKeepAlive.pause(generation)
@@ -450,6 +465,7 @@ internal class UsbdacDirectTransport private constructor(
     override fun pauseForStarvation() {
         if (closed || parked) return
         playing = false
+        feedingStopped()
         // Keep UsbdacWakeLock and UsbdacSilentKeepAlive active (backgroundGuardsWanted stays true)
         // while waiting for the next track or network buffer so Android 15+ App Freezer does not stall.
         UsbdacHintSession.stop(generation)
@@ -461,6 +477,7 @@ internal class UsbdacDirectTransport private constructor(
     override fun flush() {
         if (closed || parked) return
         playing = false
+        feedingStopped()
         if (!backgroundGuardsWanted) {
             UsbdacWakeLock.release(generation)
             UsbdacSilentKeepAlive.pause(generation)
@@ -483,6 +500,7 @@ internal class UsbdacDirectTransport private constructor(
 
     override fun requestDrain(finalFrame: Long) {
         if (closed || parked || failure != null || this.finalFrame != null) return
+        feedingStopped()
         if (finalFrame != acceptedFrames) {
             latch(FailureKind.PROTOCOL, "Invalid USB drain range")
             return
@@ -608,7 +626,7 @@ internal class UsbdacDirectTransport private constructor(
         if (verdict == UsbProgressWatchdog.Verdict.HEALTHY) return null
         AppDiagnostics.recordUsb(
             "USB watchdog: usb=$usbIds verdict=${verdict.name} played=$confirmed of $acceptedFrames " +
-                "state=${stream.state.value} elapsedMs=$streamElapsedMs",
+                "stream=${stream.state.value}${surroundings(lastStats)}",
         )
         return when (verdict) {
             UsbProgressWatchdog.Verdict.FINISHED -> {
@@ -635,8 +653,8 @@ internal class UsbdacDirectTransport private constructor(
         val pending = runCatching { output.latencyFrames }.getOrDefault(Long.MAX_VALUE)
         if (!stranded.check(acceptedFrames, played, maxOf(held, pending))) return
         AppDiagnostics.recordUsb(
-            "USB frames set aside: usb=$usbIds frames=${stranded.frames} lost=${lastStats?.lostFrames} " +
-                "played=$played of $acceptedFrames elapsedMs=$streamElapsedMs",
+            "USB frames set aside: usb=$usbIds frames=${stranded.frames} " +
+                "played=$played of $acceptedFrames${surroundings(lastStats)}",
         )
     }
 
@@ -735,6 +753,8 @@ internal class UsbdacDirectTransport private constructor(
         parked = false
         playing = false
         backgroundGuardsWanted = false
+        // Before the guards go, so the line tells whether they were held while it mattered.
+        noteStreamEnd()
         if (!keepGuards) {
             UsbdacWakeLock.release(generation)
             UsbdacSilentKeepAlive.release(generation)
@@ -758,17 +778,61 @@ internal class UsbdacDirectTransport private constructor(
 
     private fun closeStreamOnly() {
         if (!streamClosed.compareAndSet(false, true)) return
-        losses.finish(SystemClock.elapsedRealtime())?.let(::reportLoss)
-        lastStats?.let { stats ->
-            if (leftUnreported(stats.underruns, lastReportedUnderruns)) {
-                AppDiagnostics.recordUsb(
-                    "USB underruns at close: usb=$usbIds count=${stats.underruns} lost=${stats.lostFrames} " +
-                        "maxGapMs=${stats.maxWorkerGapUs / 1_000L} buffer=${options.bufferProfile} elapsedMs=$streamElapsedMs",
-                )
-            }
-        }
+        noteStreamEnd()
         runCatching { output.close() }
             .onFailure { Log.w(TAG, "USB stream close failed", it) }
+    }
+
+    /** Adds the stream to the tally. Only one that had a fault gets a line, with its final counters. */
+    private fun noteStreamEnd() {
+        if (!streamEndNoted.compareAndSet(false, true)) return
+        val loss = losses.finish(SystemClock.elapsedRealtime())
+        val stats = runCatching { stream.stats() }.getOrNull() ?: lastStats
+        if (stats != null) {
+            lastStats = stats
+            UsbSessionTally.process.streamClosed(
+                streamedMs = if (format.counterRateHz > 0) stats.framesCompleted * 1_000L / format.counterRateHz else 0L,
+                underruns = stats.underruns,
+                lostFrames = stats.lostFrames,
+                stalls = stats.workerGapOver50ms,
+            )
+        }
+        val trouble = stats != null &&
+            UsbSessionTally.isTrouble(stats.underruns, stats.lostFrames, stats.workerGapOver50ms)
+        if (loss == null && !trouble) return
+        AppDiagnostics.recordUsb(
+            "USB stream closed after trouble: usb=$usbIds${loss?.let { " $it" }.orEmpty()} " +
+                "buffer=${options.bufferProfile}${surroundings(stats, askPhone = false)}",
+        )
+    }
+
+    /** What an exported report says about this DAC and its stream right now. */
+    fun describeForReport(): String {
+        val stats = runCatching { stream.stats() }.getOrNull() ?: lastStats
+        return "dac: usb=$usbIds ${UsbdacTelemetry.layoutSummary(capabilities)}\n" +
+            "stream: $setupLabel${surroundings(stats)}"
+    }
+
+    /**
+     * Everything known about the stream when something went wrong. [stats] come from the regular poll:
+     * reading them again in an event handler is work at the worst moment. The phone is asked at most
+     * once per [PHONE_STATE_MS], and not at all while closing, when others may wait for a lock.
+     */
+    private fun surroundings(stats: DacStreamStats?, askPhone: Boolean = true): String {
+        val now = SystemClock.elapsedRealtime()
+        val phone = phoneState?.takeIf { now - it.first < PHONE_STATE_MS }?.second
+            ?: UsbDirectDevices.applicationContext()?.takeIf { askPhone }
+                ?.let { context -> runCatching { PhoneFacts.displayState(context) }.getOrNull() }
+                ?.also { phoneState = now to it }
+        return buildString {
+            append(" format=").append(sampleRate).append('/').append(validBits)
+            if (stats != null) append(' ').append(UsbdacTelemetry.counters(stats))
+            append(" feedGapMs=").append(feedGap.longest(now))
+            append(" wake=").append(if (UsbdacWakeLock.isHeld()) "yes" else "no")
+            append(" keepAlive=").append(UsbdacSilentKeepAlive.label())
+            append(" elapsedMs=").append(streamElapsedMs)
+            phone?.let { append(" phone=[").append(it).append(']') }
+        }
     }
 
     private fun handleEvent(event: DacEvent) {
@@ -777,7 +841,7 @@ internal class UsbdacDirectTransport private constructor(
                 detached = true
                 latch(FailureKind.ROUTE_CHANGED, "USB DAC disconnected", disconnected = true)
                 captureFeedbackTraceJson()?.let { AppDiagnostics.retainUsbFeedbackTrace(it, isFailure = true) }
-                AppDiagnostics.recordUsb("USB device lost: usb=$usbIds")
+                AppDiagnostics.recordUsb("USB device lost: usb=$usbIds${surroundings(lastStats)}")
                 BitPerfectOutput.onDirectUsbDeviceLost(usbDeviceId)
             }
             is DacEvent.StreamFailed -> {
@@ -786,7 +850,8 @@ internal class UsbdacDirectTransport private constructor(
                 maybeReportStandardStreamFailure(event.error, mapped.message)
                 captureFeedbackTraceJson()?.let { AppDiagnostics.retainUsbFeedbackTrace(it, isFailure = true) }
                 AppDiagnostics.recordUsb(
-                    "USB stream failed: usb=$usbIds code=${event.error.code.name} detail=${OutputDiagnostics.sanitize(event.error.detail, 80)}",
+                    "USB stream failed: usb=$usbIds code=${event.error.code.name} detail=${OutputDiagnostics.sanitize(event.error.detail, 80)}" +
+                        surroundings(lastStats),
                 )
                 if (mapped.disconnected) {
                     detached = true
@@ -798,8 +863,7 @@ internal class UsbdacDirectTransport private constructor(
                 losses.lost(event.frames, SystemClock.elapsedRealtime())
             }
             is DacEvent.FeedbackStale -> {
-                val fb = UsbdacTelemetry.feedbackDiagnosticsSuffix(format.pacing, runCatching { stream.stats() }.getOrNull())
-                AppDiagnostics.recordUsb("USB feedback stale: usb=$usbIds$fb")
+                AppDiagnostics.recordUsb("USB feedback stale: usb=$usbIds${surroundings(lastStats)}")
             }
             is DacEvent.CompatibilityFallback -> {
                 AppDiagnostics.recordUsb(
@@ -871,54 +935,38 @@ internal class UsbdacDirectTransport private constructor(
                 workerGapOver50ms = stats.workerGapOver50ms,
             )
         }
-        if (stats.workerGapOver50ms > lastReportedStalls) {
-            lastReportedStalls = stats.workerGapOver50ms
+        val now = SystemClock.elapsedRealtime()
+        if (stats.workerGapOver50ms > seenStalls) {
+            seenStalls = stats.workerGapOver50ms
             if (playing) {
                 UsbdacSilentKeepAlive.enableOnSchedulerStall(generation, keepAliveSpeaker)
             }
-            AppDiagnostics.recordUsb(
-                "USB scheduler stall: usb=$usbIds gapsOver50ms=${stats.workerGapOver50ms} maxGapMs=${stats.maxWorkerGapUs / 1_000L} elapsedMs=$streamElapsedMs",
-            )
+            // The counters are totals, so a line left out here is still counted in the next one.
+            val reportedAt = stallReportedAtMs
+            if (reportedAt == null || now - reportedAt >= UsbLossSummary.WINDOW_MS) {
+                stallReportedAtMs = now
+                AppDiagnostics.recordUsb("USB scheduler stall: usb=$usbIds${surroundings(stats)}")
+            }
         }
         if (shouldReportUsbUnderruns(stats.underruns, lastReportedUnderruns)) {
             lastReportedUnderruns = stats.underruns
-            val fb = UsbdacTelemetry.feedbackDiagnosticsSuffix(format.pacing, stats)
-            AppDiagnostics.recordUsb(
-                "USB underruns: usb=$usbIds count=${stats.underruns} lost=${stats.lostFrames} fbLocked=${stats.feedbackLocked} elapsedMs=$streamElapsedMs$fb",
-            )
+            AppDiagnostics.recordUsb("USB underruns: usb=$usbIds count=${stats.underruns}${surroundings(stats)}")
         }
-        val now = SystemClock.elapsedRealtime()
-        losses.due(now)?.let(::reportLoss)
+        val loss = losses.due(now)
         val totalReportedAt = lostTotalReportedAtMs
-        if (stats.lostFrames > lastReportedLost &&
+        if (loss != null) {
+            lastReportedLost = stats.lostFrames
+            lostTotalReportedAtMs = now
+            // Late work on our side shows in gaps10, submitGapMs, lateRetireLost and a feedGapMs above the
+            // buffer. With those at rest, the phone's USB or the DAC dropped the audio.
+            AppDiagnostics.recordUsb("USB lost frames: usb=$usbIds $loss${surroundings(stats)}")
+        } else if (stats.lostFrames > lastReportedLost &&
             (totalReportedAt == null || now - totalReportedAt >= UsbLossSummary.WINDOW_MS)
         ) {
             lastReportedLost = stats.lostFrames
             lostTotalReportedAtMs = now
-            AppDiagnostics.recordUsb(
-                "USB frames lost total: usb=$usbIds lost=${stats.lostFrames} timeouts=${stats.urbTimeouts} short=${stats.shortPackets} elapsedMs=$streamElapsedMs",
-            )
+            AppDiagnostics.recordUsb("USB frames lost total: usb=$usbIds${surroundings(stats)}")
         }
-    }
-
-    /**
-     * Late work on our side shows in the 10 ms counters and the submit gap. With those at rest,
-     * the phone's USB or the DAC dropped the audio; the screen and heat are its usual company.
-     */
-    private fun reportLoss(loss: UsbLossSummary.Report) {
-        val stats = lastStats
-        val counters = stats?.let {
-            " lateRetire=${it.callbackRetirementLossOver10ms} workerGaps=${it.workerGapOver10ms} " +
-                "maxSubmitGapMs=${it.maxSubmitGapUs / 1_000L} zeroPackets=${it.zeroPackets} " +
-                "queue=${it.adaptiveQueueSlots} queueChanges=${it.adaptiveQueueChanges}"
-        }.orEmpty()
-        val phone = UsbDirectDevices.applicationContext()
-            ?.let { context -> runCatching { PhoneFacts.displayState(context) }.getOrNull() }
-            ?.let { " phone=[$it]" }.orEmpty()
-        AppDiagnostics.recordUsb(
-            "USB lost frames: usb=$usbIds $loss$counters" +
-                "${UsbdacTelemetry.feedbackDiagnosticsSuffix(format.pacing, stats)} elapsedMs=$streamElapsedMs$phone",
-        )
     }
 
     private fun maybeReportStandardStreamFailure(error: DacException, mappedMessage: String) {
@@ -953,6 +1001,7 @@ internal class UsbdacDirectTransport private constructor(
         private const val MAX_WRITE_BYTES = 64 * 1024
         private const val STATS_POLL_MS = 250L
         private const val KEEP_ALIVE_CHECK_MS = 5_000L
+        private const val PHONE_STATE_MS = 10_000L
         private const val FEED_WATCH_MS = 2_000L
         private const val FEED_GAP_REPORT_MS = 80L
         private const val DSD_IDLE_BYTE: Byte = 0x69
@@ -964,9 +1013,6 @@ internal class UsbdacDirectTransport private constructor(
         const val TRANSFER_FAILED = "transfer"
         const val VOLUME_UNAVAILABLE = "volume_unavailable"
         const val CLOCK_UNVERIFIED_MESSAGE = "clock_unverified"
-
-        /** Underruns [shouldReportUsbUnderruns] has not come to yet when the stream closes. */
-        internal fun leftUnreported(count: Long, reported: Long): Boolean = count > reported
 
         internal fun shouldReportUsbUnderruns(count: Long, lastReported: Long): Boolean {
             if (count < 1L) return false

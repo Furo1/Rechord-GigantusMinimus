@@ -1510,13 +1510,15 @@ internal object BitPerfectOutput {
 
     init {
         com.music.bitchord.data.AppDiagnostics.setLiveFeedbackTraceProvider(::captureLiveFeedbackTrace)
+        com.music.bitchord.data.AppDiagnostics.setLiveUsbStateProvider {
+            ((active as? UsbdacDirectTransport) ?: parked)?.describeForReport()
+        }
         // A detached DAC stops its stream at once rather than at the next write.
         UsbDirectDevices.onDetached = detached@{ deviceId ->
             UsbdacSessionHost.onDetached(deviceId)
             val replaced = synchronized(this) { isEarlierConnectionLocked(deviceId) }
             if (replaced) {
                 // Late news of a DAC that is already back: what plays now is not touched.
-                com.music.bitchord.data.AppDiagnostics.recordUsb("ignored the departure of an earlier USB connection")
                 return@detached
             }
             UsbdacSilentKeepAlive.onDetached()
@@ -3015,7 +3017,7 @@ internal object BitPerfectOutput {
         )
     }
 
-    /** One line when a wait for Android's outputs ends, so a log shows whether it was worth it. */
+    /** One line when a wait for Android's outputs was long or in vain. */
     private fun noteWarmupEnd(
         context: Context,
         audio: AudioManager,
@@ -3028,6 +3030,7 @@ internal object BitPerfectOutput {
         reopen.androidWaitStartedAtMs = null
         recordAndroidSupportFact(context, audio, plan)
         val waited = android.os.SystemClock.elapsedRealtime() - began
+        if (plan.candidates.isNotEmpty() && !OutputDiagnostics.shouldReportSlowStart(waited)) return
         com.music.bitchord.data.AppDiagnostics.recordUsb(
             if (plan.candidates.isNotEmpty()) {
                 "Android offered the DAC's outputs after waiting $waited ms"
@@ -3210,9 +3213,11 @@ internal object BitPerfectOutput {
                     ?.takeIf(String::isNotBlank)
                     ?.let { " prod=${OutputDiagnostics.sanitize(it, 24)}" }
                     .orEmpty()
-                com.music.bitchord.data.AppDiagnostics.updateUsbOpen(
+                val described = direct.capabilities
+                com.music.bitchord.data.AppDiagnostics.noteUsbOpen(
                     "path=${if (retrying) "retry" else "fresh"} usb=${direct.usbIds}$mfr$prod ${direct.setupLabel}",
-                )
+                    dacKey = direct.usbIds,
+                ) { UsbdacTelemetry.layoutSummary(described) }
                 persistUsbCapabilities(
                     context = context,
                     device = device,
@@ -4192,7 +4197,6 @@ internal object BitPerfectOutput {
 
     /** Forgets every DAC. A connected one goes to the starting level at once. */
     fun resetSavedDacSettings(context: Context) {
-        com.music.bitchord.data.AppDiagnostics.recordUsb("saved DAC settings reset by the listener")
         var clearedParked: Parked? = null
         synchronized(this) {
             clearedParked = detachParkedLocked()

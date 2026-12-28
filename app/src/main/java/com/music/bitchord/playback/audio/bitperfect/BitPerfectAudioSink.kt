@@ -24,6 +24,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.audio.AudioSink
 import com.music.bitchord.data.DiagnosticLog
+import com.music.bitchord.playback.audio.bitperfect.usb.UsbSessionTally
 import com.music.bitchord.playback.dsd.DsdFormat
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -353,6 +354,11 @@ internal class BitPerfectAudioSink(
                     focusPollScheduled = false
                     focusPollEpoch++
                     yieldedAt = if (taken) outputs.listenerActions() else null
+                    if (taken) {
+                        com.music.bitchord.data.AppDiagnostics.recordPlayback(
+                            "DAC let go after $elapsed ms: another app has the audio, ${active.driver.name}",
+                        )
+                    }
                     fenceTransport()
                     suspended = true
                     idleResumeRetried = false
@@ -1149,10 +1155,11 @@ internal class BitPerfectAudioSink(
         openedAtMs = null
         val now = clock()
         val took = now - opened
-        if (!OutputDiagnostics.shouldReportSlowStart(took)) return
         val active = transport ?: return
-        val played = playedAtMs ?: now
         val leadInMs = if (active.sampleRate > 0) leadFrames * 1000 / active.sampleRate else 0L
+        if (active.driver == BitPerfectDriver.USB_DIRECT) UsbSessionTally.process.started(took, leadInMs)
+        if (!OutputDiagnostics.shouldReportSlowStart(took)) return
+        val played = playedAtMs ?: now
         com.music.bitchord.data.AppDiagnostics.recordUsb(
             OutputDiagnostics.slowStartLine(active.driver.name, took, played - opened, now - played, leadInMs),
         )
@@ -1266,6 +1273,8 @@ internal class BitPerfectAudioSink(
             "played $confirmedWireFrames of $acceptedWireFrames frames: ${reason.message}"
         Log.w(TAG, "Output fault on $detail")
         if (lastFault == null || failingSinceMs == null) lastFault = FaultNote(clock(), active.driver.name, reason.kind.name, reason.message)
+        // A setting the listener changed is not a fault; an output that keeps being replaced is.
+        if (reason.policy && !final) return
         com.music.bitchord.data.AppDiagnostics.recordUsb(
             "Exclusive output fault: kind=${reason.kind.name}, $detail",
         )
