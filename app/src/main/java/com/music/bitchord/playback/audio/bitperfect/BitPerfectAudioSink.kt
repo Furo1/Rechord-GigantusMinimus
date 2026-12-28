@@ -381,10 +381,7 @@ internal class BitPerfectAudioSink(
                 !endOfStream &&
                 !drainRequested
             ) {
-                val dry = confirmedWireFrames >= acceptedWireFrames &&
-                    !pcm.hasPlayableFrames &&
-                    !wire.hasRemaining()
-                if (dry) {
+                if (ranDry(pcm)) {
                     val since = starvedSinceMs ?: clock().also { starvedSinceMs = it }
                     if (clock() - since >= USB_STARVATION_PAUSE_MS) {
                         ranDryAtMs = since
@@ -403,6 +400,15 @@ internal class BitPerfectAudioSink(
             latch(TransportFailure(FailureKind.IO, error.message.orEmpty()))
         }
     }
+
+    /**
+     * Everything that can play has played. A sample-rate converter reads ahead, so it may still
+     * hold the last frames until more input or the end of the stream lets it finish them.
+     */
+    private fun ranDry(pcm: DecodedPcmStaging): Boolean =
+        confirmedWireFrames >= acceptedWireFrames && !wire.hasRemaining() &&
+            (!pcm.hasPlayableFrames ||
+                (converter != null && !endOfStream && convertedSourceFrame >= pcm.playableEnd))
 
     private var decodedJumps = 0
 
@@ -841,7 +847,7 @@ internal class BitPerfectAudioSink(
     }
 
     override fun hasPendingData(): Boolean =
-        failure != null || staging?.hasPlayableFrames == true || wire.hasRemaining() ||
+        failure != null || staging?.let { it.hasPlayableFrames && !ranDry(it) } == true || wire.hasRemaining() ||
             (endOfStream && recovering != null && current != null) ||
             (endOfStream && transport != null && !isEnded())
 

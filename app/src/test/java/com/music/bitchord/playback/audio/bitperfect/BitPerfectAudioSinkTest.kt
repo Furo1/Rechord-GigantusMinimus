@@ -606,6 +606,61 @@ class BitPerfectAudioSinkTest {
         assertTrue(sink.isEnded())
     }
 
+    /** A playing 96 kHz stream on a Direct USB DAC that stops at 48 kHz. */
+    private fun convertedUsbSink(outputs: FakeOutputs, clock: () -> Long): BitPerfectAudioSink {
+        outputs.driver = BitPerfectDriver.USB_DIRECT
+        outputs.dacRate = 48_000
+        outputs.dacBits = 16
+        return BitPerfectAudioSink(outputs, clock = clock).apply {
+            configure(config(format(rate = 96_000)))
+            play()
+        }
+    }
+
+    @Test
+    fun aConvertedTrackWaitingForMoreInputIsNotPending() {
+        var now = 5_000L
+        val outputs = FakeOutputs()
+        val sink = convertedUsbSink(outputs) { now }
+        assertTrue(sink.handleBuffer(pcm16(4_800), 0, 1))
+        val transport = outputs.opened.single()
+        assertTrue("part of the input is still inside the filter", transport.written < 2_400)
+        assertTrue(sink.hasPendingData())
+
+        transport.advance(transport.written)
+        sink.tick()
+        assertFalse(sink.hasPendingData())
+        now += BitPerfectAudioSink.USB_STARVATION_PAUSE_MS
+        sink.tick()
+        assertEquals(1, transport.starvationPauseCalls)
+    }
+
+    @Test
+    fun aGapInAConvertedTrackLosesNoFrames() {
+        val whole = FakeOutputs()
+        convertedUsbSink(whole) { 0L }.run {
+            assertTrue(handleBuffer(pcm16(4_800), 0, 1))
+            assertTrue(handleBuffer(pcm16(4_800), 50_000, 1))
+            playToEndOfStream()
+        }
+
+        val gapped = FakeOutputs()
+        val sink = convertedUsbSink(gapped) { 0L }
+        assertTrue(sink.handleBuffer(pcm16(4_800), 0, 1))
+        val transport = gapped.opened.single()
+        transport.advance(transport.written)
+        sink.tick()
+        assertTrue(sink.handleBuffer(pcm16(4_800), 50_000, 1))
+        sink.playToEndOfStream()
+        assertTrue("the filter's tail is still to be heard", sink.hasPendingData())
+
+        assertEquals(4_800L, transport.written)
+        assertTrue(whole.opened.single().bytes.toByteArray().contentEquals(transport.bytes.toByteArray()))
+        transport.advance(transport.written)
+        sink.getCurrentPositionUs(true)
+        assertTrue(sink.isEnded())
+    }
+
     @Test
     fun trackTheDacCanTakeIsNotConverted() {
         val outputs = FakeOutputs().apply { dacRate = 44100; dacBits = 24 }
