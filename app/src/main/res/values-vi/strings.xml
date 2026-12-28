@@ -289,9 +289,11 @@
     <string name="player_theme_default">Hòa trộn</string>
     <string name="player_theme_legacy">Hào quang</string>
     <string name="player_theme_simple">Mờ</string>
+    <string name="player_theme_solid">Đặc</string>
     <string name="player_theme_default_subtitle">Màu của ảnh bìa kéo dài phía sau trình phát</string>
     <string name="player_theme_simple_subtitle">Ảnh bìa làm mờ phía sau toàn bộ trình phát</string>
     <string name="player_theme_legacy_subtitle">Các mảng màu trôi nhẹ phát sáng phía sau trình phát</string>
+    <string name="player_theme_solid_subtitle">Nền tối pha sắc màu từ ảnh bìa</string>
     <string name="animated_cover_art">Ảnh bìa động</string>
     <string name="synced_lyrics">Lời bài hát đồng bộ</string>
     <string name="synced_lyrics_subtitle">Làm sáng các từ trên trình phát khi đang được hát</string>

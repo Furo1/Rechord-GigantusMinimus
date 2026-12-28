@@ -1017,10 +1017,12 @@
     <string name="player_theme_default">ブレンド</string>
     <string name="player_theme_legacy">オーラ</string>
     <string name="player_theme_simple">ぼかし</string>
+    <string name="player_theme_solid">ソリッド</string>
     <string name="player_theme_default_subtitle">カバーの色がプレーヤーの背面へと続きます</string>
     <string name="player_theme_simple_subtitle">ぼかしたカバーをプレーヤー全体の背景に表示します</string>
 
     <string name="player_theme_legacy_subtitle">プレーヤーの背面で漂い輝くカラーオーラ</string>
+    <string name="player_theme_solid_subtitle">ジャケットの色合いを帯びたダーク背景</string>
 
     <string name="liquid_glass">リキッド グラス</string>
 

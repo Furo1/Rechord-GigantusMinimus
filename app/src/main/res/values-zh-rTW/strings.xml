@@ -897,10 +897,12 @@
     <string name="player_theme_default">融合</string>
     <string name="player_theme_legacy">光暈</string>
     <string name="player_theme_simple">模糊</string>
+    <string name="player_theme_solid">純色</string>
     <string name="player_theme_default_subtitle">封面的色彩延伸至播放器後方</string>
     <string name="player_theme_simple_subtitle">在整個播放器背後顯示模糊的封面</string>
 
     <string name="player_theme_legacy_subtitle">在播放器後方流動發光的色彩光暈</string>
+    <string name="player_theme_solid_subtitle">以封面色調呈現的深色背景</string>
 
     <string name="liquid_glass">液態玻璃 （Liquid Glass）</string>
 

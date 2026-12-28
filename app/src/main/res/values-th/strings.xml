@@ -1023,10 +1023,12 @@
     <string name="player_theme_default">ผสานสี</string>
     <string name="player_theme_legacy">ออร่า</string>
     <string name="player_theme_simple">เบลอ</string>
+    <string name="player_theme_solid">ทึบ</string>
     <string name="player_theme_default_subtitle">สีของปกต่อเนื่องไปด้านหลังเครื่องเล่น</string>
     <string name="player_theme_simple_subtitle">ปกแบบเบลอด้านหลังเครื่องเล่นทั้งหมด</string>
 
     <string name="player_theme_legacy_subtitle">กลุ่มสีเรืองแสงที่ลอยอย่างนุ่มนวลด้านหลังเครื่องเล่น</string>
+    <string name="player_theme_solid_subtitle">พื้นหลังสีเข้มที่อิงโทนสีจากหน้าปก</string>
 
     <string name="add_addon">Add an addon</string>
 

@@ -922,10 +922,12 @@
     <string name="player_theme_default">ब्लेंड</string>
     <string name="player_theme_legacy">औरा</string>
     <string name="player_theme_simple">ब्लर</string>
+    <string name="player_theme_solid">सॉलिड</string>
     <string name="player_theme_default_subtitle">कवर के रंग प्लेयर के पीछे तक फैलते हैं</string>
     <string name="player_theme_simple_subtitle">पूरे प्लेयर के पीछे धुंधला कवर</string>
 
     <string name="player_theme_legacy_subtitle">प्लेयर के पीछे धीरे-धीरे तैरती रंगीन चमक</string>
+    <string name="player_theme_solid_subtitle">कवर के रंग से टिंटेड गहरा बैकड्रॉप</string>
 
     <string name="liquid_glass">लिक्विड ग्लास</string>
 

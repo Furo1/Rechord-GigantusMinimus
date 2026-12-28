@@ -1019,10 +1019,10 @@ object AppSettings {
     private const val VINYL_CUSTOM_COLOR = "vinyl_custom_color"
     private const val VINYL_SECONDARY_COLOR = "vinyl_secondary_color"
     val playerTheme = MutableStateFlow(PlayerTheme.DEFAULT)
-    val vinylPlayerTheme = MutableStateFlow(PlayerTheme.DEFAULT)
-    val posterPlayerTheme = MutableStateFlow(PlayerTheme.DEFAULT)
-    val tapeDeckPlayerTheme = MutableStateFlow(PlayerTheme.DEFAULT)
-    val speakerPlayerTheme = MutableStateFlow(PlayerTheme.DEFAULT)
+    val vinylPlayerTheme = MutableStateFlow(PlayerTheme.SOLID)
+    val posterPlayerTheme = MutableStateFlow(PlayerTheme.SOLID)
+    val tapeDeckPlayerTheme = MutableStateFlow(PlayerTheme.SOLID)
+    val speakerPlayerTheme = MutableStateFlow(PlayerTheme.SOLID)
 
     /** Restores the expanded player to the surface the listener left open. */
     val lastPlayerScreen = MutableStateFlow(LastPlayerScreen.MAIN)
@@ -1796,16 +1796,16 @@ object AppSettings {
         }
         vinylPlayerTheme.value = runCatching {
             PlayerTheme.valueOf(prefs.getString(KEY_VINYL_PLAYER_THEME, null).orEmpty())
-        }.getOrDefault(PlayerTheme.DEFAULT)
+        }.getOrDefault(PlayerTheme.SOLID)
         posterPlayerTheme.value = runCatching {
             PlayerTheme.valueOf(prefs.getString(KEY_POSTER_PLAYER_THEME, null).orEmpty())
-        }.getOrDefault(PlayerTheme.DEFAULT)
+        }.getOrDefault(PlayerTheme.SOLID)
         tapeDeckPlayerTheme.value = runCatching {
             PlayerTheme.valueOf(prefs.getString(KEY_TAPE_DECK_PLAYER_THEME, null).orEmpty())
-        }.getOrDefault(PlayerTheme.DEFAULT)
+        }.getOrDefault(PlayerTheme.SOLID)
         speakerPlayerTheme.value = runCatching {
             PlayerTheme.valueOf(prefs.getString(KEY_SPEAKER_PLAYER_THEME, null).orEmpty())
-        }.getOrDefault(PlayerTheme.DEFAULT)
+        }.getOrDefault(PlayerTheme.SOLID)
         lastPlayerScreen.value = runCatching {
             LastPlayerScreen.valueOf(
                 prefs.getString(KEY_LAST_PLAYER_SCREEN, null) ?: LastPlayerScreen.MAIN.name,

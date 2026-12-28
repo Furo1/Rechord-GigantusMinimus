@@ -968,10 +968,12 @@
     <string name="player_theme_default">Przenikanie</string>
     <string name="player_theme_legacy">Aura</string>
     <string name="player_theme_simple">Rozmycie</string>
+    <string name="player_theme_solid">Jednolity</string>
     <string name="player_theme_default_subtitle">Kolory okładki ciągną się za odtwarzaczem</string>
     <string name="player_theme_simple_subtitle">Rozmyta okładka za całym odtwarzaczem</string>
 
     <string name="player_theme_legacy_subtitle">Płynące plamy kolorów świecące za odtwarzaczem</string>
+    <string name="player_theme_solid_subtitle">Ciemne tło w odcieniu okładki</string>
 
     <string name="liquid_glass">Płynne szkło</string>
 

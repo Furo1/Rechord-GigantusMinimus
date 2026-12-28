@@ -936,10 +936,12 @@
     <string name="player_theme_default">Fusione</string>
     <string name="player_theme_legacy">Aura</string>
     <string name="player_theme_simple">Sfocato</string>
+    <string name="player_theme_solid">Solido</string>
     <string name="player_theme_default_subtitle">I colori della copertina proseguono dietro al lettore</string>
     <string name="player_theme_simple_subtitle">La copertina sfocata dietro tutto il lettore</string>
 
     <string name="player_theme_legacy_subtitle">Macchie di colore fluttuanti dietro al lettore</string>
+    <string name="player_theme_solid_subtitle">Uno sfondo scuro con la tonalità della copertina</string>
 
     <string name="lyrics_debug_logs">Log di debug dei testi</string>
 

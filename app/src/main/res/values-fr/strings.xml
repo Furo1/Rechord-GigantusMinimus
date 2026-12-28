@@ -923,10 +923,12 @@
     <string name="player_theme_default">Fondu</string>
     <string name="player_theme_legacy">Aura</string>
     <string name="player_theme_simple">Flou</string>
+    <string name="player_theme_solid">Uni</string>
     <string name="player_theme_default_subtitle">Les couleurs de la pochette se prolongent derrière le lecteur</string>
     <string name="player_theme_simple_subtitle">La pochette floutée derrière tout le lecteur</string>
 
     <string name="player_theme_legacy_subtitle">Des halos de couleur flottants derrière le lecteur</string>
+    <string name="player_theme_solid_subtitle">Un arrière-plan sombre teinté par la pochette</string>
 
     <string name="liquid_glass">Verre liquide</string>
 

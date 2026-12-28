@@ -969,7 +969,14 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
                     trailing = { IosSwitch(checked = volumeHidden, onCheckedChange = setVolumeHidden) },
                     onClick = { setVolumeHidden(!volumeHidden) },
                 )
-                val skinTheme = themeFor(skin)
+                val themeOptions = if (skin == NowPlayingLayout.DEFAULT) {
+                    listOf(PlayerTheme.DEFAULT, PlayerTheme.LEGACY, PlayerTheme.SIMPLE)
+                } else {
+                    listOf(PlayerTheme.SOLID, PlayerTheme.DEFAULT, PlayerTheme.LEGACY, PlayerTheme.SIMPLE)
+                }
+                val skinTheme = themeFor(skin).let { current ->
+                    if (current in themeOptions) current else themeOptions.first()
+                }
                 val setSkinTheme: (PlayerTheme) -> Unit = { selectedTheme ->
                     when (skin) {
                         NowPlayingLayout.DEFAULT -> defaultTheme = selectedTheme
@@ -985,9 +992,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
                     subtitle = skinTheme.description(),
                 )
                 SegmentedControl(
-                    options = PlayerTheme.entries.map { it.localizedLabel() },
-                    selectedIndex = skinTheme.ordinal,
-                    onSelect = { setSkinTheme(PlayerTheme.entries[it]) },
+                    options = themeOptions.map { it.localizedLabel() },
+                    selectedIndex = themeOptions.indexOf(skinTheme).coerceAtLeast(0),
+                    onSelect = { setSkinTheme(themeOptions[it]) },
                     modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, top = 4.dp, bottom = 8.dp),
                 )
                 if (skin == NowPlayingLayout.VINYL) {

@@ -918,10 +918,12 @@
     <string name="player_theme_default">Karışım</string>
     <string name="player_theme_legacy">Aura</string>
     <string name="player_theme_simple">Bulanık</string>
+    <string name="player_theme_solid">Düz</string>
     <string name="player_theme_default_subtitle">Kapağın renkleri oynatıcının arkasında devam eder</string>
     <string name="player_theme_simple_subtitle">Tüm oynatıcının arkasında bulanık kapak</string>
 
     <string name="player_theme_legacy_subtitle">Oynatıcının arkasında süzülen renkli ışık lekeleri</string>
+    <string name="player_theme_solid_subtitle">Kapak rengiyle tonlanmış koyu arka plan</string>
 
     <string name="lyrics_debug_logs">Şarkı sözü hata ayıklama günlükleri</string>
 

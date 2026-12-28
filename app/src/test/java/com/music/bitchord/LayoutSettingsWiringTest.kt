@@ -331,7 +331,7 @@ class LayoutSettingsWiringTest {
             assertTrue(prefs.getString("tape_deck_player_theme", null) == PlayerTheme.DEFAULT.name)
             assertTrue(prefs.getString("speaker_player_theme", null) == PlayerTheme.SIMPLE.name)
 
-            // Updating only Speaker theme leaves all other skins untouched.
+            // Updating only Speaker theme to SOLID leaves all other skins untouched.
             AppSettings.applyNowPlayingLayoutSettings(
                 layout = NowPlayingLayout.SPEAKER,
                 defaultHideVolume = false,
@@ -341,14 +341,14 @@ class LayoutSettingsWiringTest {
                 theme = AppSettings.playerTheme.value,
                 coverOverCellular = false,
                 canvasAutoHide = false,
-                speakerTheme = PlayerTheme.LEGACY,
+                speakerTheme = PlayerTheme.SOLID,
             )
             assertTrue(AppSettings.playerTheme.value == PlayerTheme.DEFAULT)
             assertTrue(AppSettings.vinylPlayerTheme.value == PlayerTheme.SIMPLE)
             assertTrue(AppSettings.posterPlayerTheme.value == PlayerTheme.LEGACY)
             assertTrue(AppSettings.tapeDeckPlayerTheme.value == PlayerTheme.DEFAULT)
-            assertTrue(AppSettings.speakerPlayerTheme.value == PlayerTheme.LEGACY)
-            assertTrue(prefs.getString("speaker_player_theme", null) == PlayerTheme.LEGACY.name)
+            assertTrue(AppSettings.speakerPlayerTheme.value == PlayerTheme.SOLID)
+            assertTrue(prefs.getString("speaker_player_theme", null) == PlayerTheme.SOLID.name)
         } finally {
             if (previousPrefs != null) prefsField.set(AppSettings, previousPrefs)
             AppSettings.nowPlayingLayout.value = previousLayout

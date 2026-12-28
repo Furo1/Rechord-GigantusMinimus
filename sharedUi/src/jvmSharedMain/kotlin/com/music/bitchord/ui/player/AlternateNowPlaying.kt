@@ -513,6 +513,7 @@ private class AlternateNowPlayingArgs(
 @Composable
 private fun AlternatePlayerBackdrop(
     playerTheme: PlayerTheme,
+    isPoster: Boolean,
     artworkUrl: String?,
     artPx: Int,
     song: Song,
@@ -527,6 +528,51 @@ private fun AlternatePlayerBackdrop(
     preview: Boolean,
 ) {
     when (playerTheme) {
+        PlayerTheme.SOLID -> {
+            // Vinyl, Tape deck, and Speaker use the parent Box's solid dark artwork-tinted
+            // backdrop directly; Poster layers a subtle 36% mesh tint over that dark base.
+            if (!isPoster) return
+            val skinBinding = if (!preview) LocalAutoMixSkinBinding.current else null
+            val snapKey = skinBinding?.ambientSnapKey
+            val skinAmbientMix = skinBinding?.ambientMix
+            val currentMesh = key(snapKey) {
+                rememberArtworkMesh(artworkUrl, null, artPx, skinBinding?.ambientSeed)
+            }
+            var hadMesh by remember { mutableStateOf(false) }
+            if (currentMesh != null) hadMesh = true
+            key(snapKey) {
+                ArtworkMeshBackdrop(
+                    mesh = currentMesh,
+                    modifier = Modifier.graphicsLayer {
+                        alpha = if (hadMesh || currentMesh != null || skinAmbientMix != null) {
+                            0.36f * (1f - abs(swipe.artworkOffset(song))).coerceIn(0f, 1f)
+                        } else 0f
+                    },
+                    seam = { 0.dp },
+                    fallback = Color.Transparent,
+                    mix = skinAmbientMix,
+                    currentIsOutgoing = skinBinding?.coverEntry != null && skinBinding.coverEntry == skinAmbientMix?.outgoing,
+                    hasArtwork = isArtworkMeshLoading(artworkUrl),
+                    snapImmediate = swipe.isSwipeCommittedPending(song.swipeIdentity),
+                )
+            }
+            if (swipingNow) {
+                for ((slot, track) in tracks) {
+                    if (slot == 0) continue
+                    key(track.swipeIdentity) {
+                        val mesh = rememberArtworkMesh(if (slot == -1) prevArt else nextArt, artPx = artPx)
+                        if (mesh != null) {
+                            ArtworkMeshBackdrop(
+                                mesh,
+                                Modifier.graphicsLayer {
+                                    alpha = 0.36f * (1f - abs(slot + swipe.artworkOffset(song))).coerceIn(0f, 1f)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
         PlayerTheme.DEFAULT -> {
             // Keep slot 0's ArtworkMeshBackdrop mounted and unkeyed so track changes
             // crossfade directly from the previous mesh to the new mesh without unmounting.
@@ -838,6 +884,7 @@ private fun AlternateNowPlayingBody(args: AlternateNowPlayingArgs): Unit = with(
         }) {
             AlternatePlayerBackdrop(
                 playerTheme = playerTheme,
+                isPoster = !vinyl,
                 artworkUrl = artworkUrl,
                 artPx = artPx,
                 song = song,

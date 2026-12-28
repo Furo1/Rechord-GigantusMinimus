@@ -587,7 +587,7 @@ private fun LandscapeThemedBackdrop(
                 trackKey = trackKey,
                 modifier = Modifier.fillMaxSize(),
             )
-            PlayerTheme.DEFAULT -> PlayerMeshBackdrop(
+            PlayerTheme.DEFAULT, PlayerTheme.SOLID -> PlayerMeshBackdrop(
                 artPx = artPx,
                 ambient = ambient,
                 entry = entry,
@@ -3072,7 +3072,7 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
         // And off everywhere with "Disable blend effects".
         chrome = !plainInk && !videoFullscreen,
         softened = !spotifyCanvasPresentation &&
-            (playerTheme == PlayerTheme.DEFAULT || playerTheme == PlayerTheme.LEGACY),
+            (playerTheme == PlayerTheme.DEFAULT || playerTheme == PlayerTheme.LEGACY || playerTheme == PlayerTheme.SOLID),
         frost = frost,
         live = spotifyCanvasPresentation,
         // Not the host's ⋯ menu: that takes its own still, of everything.
@@ -3744,7 +3744,7 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                 // have no sleeve for a mesh to carry on from.
                 val legacyMeshBackdrop = !spotifyCanvasPresentation &&
                     playerTheme == PlayerTheme.LEGACY
-                val artworkMeshBackdrop = playerTheme == PlayerTheme.DEFAULT
+                val artworkMeshBackdrop = playerTheme == PlayerTheme.DEFAULT || playerTheme == PlayerTheme.SOLID
                 val fullArtworkBackdropAlpha by animateFloatAsState(
                     targetValue = if (
                         !legacyMeshBackdrop &&

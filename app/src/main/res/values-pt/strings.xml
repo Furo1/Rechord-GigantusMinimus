@@ -927,10 +927,12 @@
     <string name="player_theme_default">Mescla</string>
     <string name="player_theme_legacy">Aura</string>
     <string name="player_theme_simple">Desfoque</string>
+    <string name="player_theme_solid">Sólido</string>
     <string name="player_theme_default_subtitle">As cores da capa continuam atrás do player</string>
     <string name="player_theme_simple_subtitle">A capa desfocada atrás de todo o reprodutor</string>
 
     <string name="player_theme_legacy_subtitle">Manchas de cor flutuantes brilhando atrás do player</string>
+    <string name="player_theme_solid_subtitle">Um fundo escuro com a tonalidade da capa</string>
 
     <string name="liquid_glass">Vidro Líquido</string>
 
