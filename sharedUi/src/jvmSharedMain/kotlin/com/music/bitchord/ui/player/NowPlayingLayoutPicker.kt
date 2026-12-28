@@ -335,6 +335,7 @@ private fun LayoutPreview(
     landscape: Boolean = false, highlighted: Boolean = false,
 ) {
     val savedHideVolume by PlayerSettings.hideVolumeBarFor(layout).collectAsStateWithLifecycle()
+    val savedPlayerTheme by PlayerSettings.playerTheme.collectAsStateWithLifecycle()
     val volumeHidden = hideVolume ?: savedHideVolume
     val shape = RoundedCornerShape(22.dp)
     val tint = MaterialTheme.colorScheme.primary
@@ -378,7 +379,7 @@ private fun LayoutPreview(
                 } else androidx.compose.runtime.CompositionLocalProvider(LocalPlayerAccent provides palette) {
                     AlternateNowPlaying(
                         layout = layout, song = track, previousSong = null, nextSong = null,
-                        artwork = artwork, durationMs = 225_000L, isPlaying = false, isLoading = false,
+                        artwork = artwork, artworkUrl = artwork as? String, durationMs = 225_000L, isPlaying = false, isLoading = false,
                         liked = false, previousEnabled = true, nextEnabled = true, canSeek = false,
                         shown = { 0.38f }, onScrub = {}, onScrubFinished = {}, onScrubCanceled = {},
                         onFavorite = {}, onPrevious = {}, onPlayPause = {}, onNext = {}, onMenu = {},
@@ -398,6 +399,7 @@ private fun LayoutPreview(
                         actions = { Box(Modifier.height(44.dp)) },
                         preview = true,
                         landscape = landscape,
+                        playerTheme = playerTheme ?: savedPlayerTheme,
                     )
                 }
                 // Keep the preview inert while leaving horizontal paging to its parent.

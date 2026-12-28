@@ -894,13 +894,13 @@
     <string name="playlist_updates_channel">Pembaruan playlist</string>
 
     <string name="player_theme">Tema pemutar</string>
-    <string name="player_theme_default">Default</string>
-    <string name="player_theme_legacy">Lama</string>
-    <string name="player_theme_simple">Sederhana</string>
-    <string name="player_theme_default_subtitle">Warna sampul berlanjut di bawahnya</string>
+    <string name="player_theme_default">Paduan</string>
+    <string name="player_theme_legacy">Aura</string>
+    <string name="player_theme_simple">Buram</string>
+    <string name="player_theme_default_subtitle">Warna sampul berlanjut di belakang pemutar</string>
     <string name="player_theme_simple_subtitle">Sampul buram di belakang seluruh pemutar</string>
 
-    <string name="player_theme_legacy_subtitle">Kembalikan efek warna mengalir di belakang pemutar dari v1.5</string>
+    <string name="player_theme_legacy_subtitle">Kilau warna lembut yang melayang di belakang pemutar</string>
 
     <string name="liquid_glass">Kaca Cair</string>
 

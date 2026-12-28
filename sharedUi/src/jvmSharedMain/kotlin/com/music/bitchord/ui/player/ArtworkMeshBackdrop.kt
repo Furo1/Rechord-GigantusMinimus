@@ -603,8 +603,8 @@ internal fun ArtworkMeshBackdrop(
 
 private val MESH_SCRIM_BRUSH = Brush.verticalGradient(
     colors = listOf(
-        Color.Black.copy(alpha = 0.08f),
-        Color.Black.copy(alpha = 0.32f),
+        Color.Black.copy(alpha = 0.04f),
+        Color.Black.copy(alpha = 0.20f),
     ),
 )
 
@@ -1017,5 +1017,5 @@ private fun Int.lifted(): Int {
 }
 
 private const val MESH_VIBRANCE = 1.12f
-private const val MESH_FLOOR = 0.045f
-private const val MESH_CEILING = 0.46f
+internal const val MESH_FLOOR = 0.045f
+internal const val MESH_CEILING = 0.58f

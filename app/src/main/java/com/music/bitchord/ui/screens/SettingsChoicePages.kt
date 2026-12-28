@@ -929,6 +929,17 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
                     trailing = { IosSwitch(checked = volumeHidden, onCheckedChange = setVolumeHidden) },
                     onClick = { setVolumeHidden(!volumeHidden) },
                 )
+                SettingsRow(
+                    icon = SfIcons.Gradient,
+                    title = stringResource(R.string.player_theme),
+                    subtitle = theme.description(),
+                )
+                SegmentedControl(
+                    options = PlayerTheme.entries.map { it.localizedLabel() },
+                    selectedIndex = theme.ordinal,
+                    onSelect = { theme = PlayerTheme.entries[it] },
+                    modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, top = 4.dp, bottom = 8.dp),
+                )
                 if (skin == NowPlayingLayout.VINYL) {
                     SettingsRow(
                         icon = SfIcons.Album,
@@ -992,17 +1003,6 @@ private fun androidx.compose.foundation.layout.ColumnScope.NowPlayingLayoutChoic
                             onClick = { nativeAspect = !nativeAspect },
                         )
                     }
-                    SettingsRow(
-                        icon = SfIcons.Gradient,
-                        title = stringResource(R.string.player_theme),
-                        subtitle = theme.description(),
-                    )
-                    SegmentedControl(
-                        options = PlayerTheme.entries.map { it.localizedLabel() },
-                        selectedIndex = theme.ordinal,
-                        onSelect = { theme = PlayerTheme.entries[it] },
-                        modifier = Modifier.padding(start = TEXT_INSET, end = ROW_INSET, top = 4.dp, bottom = 8.dp),
-                    )
                     SettingsRow(
                         icon = SfIcons.Tune,
                         title = stringResource(R.string.seekbar_style),

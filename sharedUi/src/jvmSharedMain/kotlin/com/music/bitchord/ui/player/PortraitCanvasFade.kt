@@ -9,10 +9,10 @@ package com.music.bitchord.ui.player
 internal const val PORTRAIT_SCRIM_MAX_ASPECT = 0.7f
 
 /** Softer dissolve band used when a 3:4-class portrait clip is trimmed above the credits. */
-internal const val PORTRAIT_TRIMMED_FADE_FRACTION = 0.18f
+internal const val PORTRAIT_TRIMMED_FADE_FRACTION = 0.42f
 
 /** Compact-window variant of [PORTRAIT_TRIMMED_FADE_FRACTION]. */
-internal const val COMPACT_PORTRAIT_TRIMMED_FADE_FRACTION = 0.16f
+internal const val COMPACT_PORTRAIT_TRIMMED_FADE_FRACTION = 0.35f
 
 internal data class PortraitCanvasFade(
     val fadeEndPx: Float,

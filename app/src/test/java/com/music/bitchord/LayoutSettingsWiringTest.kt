@@ -284,4 +284,54 @@ class LayoutSettingsWiringTest {
             AppSettings.effectiveSpotifyCanvasAutoHide.value = previousEffectiveAutoHide
         }
     }
+
+    @Test
+    fun `player theme persists cleanly across non-default skins`() {
+        val prefsField = AppSettings::class.java.getDeclaredField("prefs").apply { isAccessible = true }
+        val previousPrefs = runCatching { prefsField.get(AppSettings) }.getOrNull()
+        val previousLayout = AppSettings.nowPlayingLayout.value
+        val previousTheme = AppSettings.playerTheme.value
+        val previousDefault = AppSettings.hideVolumeBar.value
+        val previousVinyl = AppSettings.hideVinylVolumeBar.value
+        val previousPoster = AppSettings.hidePosterVolumeBar.value
+        val previousFullBleed = AppSettings.fullBleedArtwork.value
+        val previousCellular = AppSettings.canvasOverCellular.value
+        val previousAutoHide = AppSettings.spotifyCanvasAutoHide.value
+        val previousEffectiveAutoHide = AppSettings.effectiveSpotifyCanvasAutoHide.value
+        val prefs = MemoryPrefs()
+        try {
+            prefsField.set(AppSettings, prefs)
+            for ((layout, theme) in listOf(
+                NowPlayingLayout.VINYL to PlayerTheme.SIMPLE,
+                NowPlayingLayout.POSTER to PlayerTheme.LEGACY,
+                NowPlayingLayout.TAPE_DECK to PlayerTheme.DEFAULT,
+                NowPlayingLayout.SPEAKER to PlayerTheme.SIMPLE,
+            )) {
+                AppSettings.applyNowPlayingLayoutSettings(
+                    layout = layout,
+                    defaultHideVolume = false,
+                    vinylHideVolume = false,
+                    posterHideVolume = false,
+                    fullBleed = true,
+                    theme = theme,
+                    coverOverCellular = false,
+                    canvasAutoHide = false,
+                )
+                assertTrue(AppSettings.nowPlayingLayout.value == layout)
+                assertTrue(AppSettings.playerTheme.value == theme)
+                assertTrue(prefs.getString("player_theme", null) == theme.name)
+            }
+        } finally {
+            if (previousPrefs != null) prefsField.set(AppSettings, previousPrefs)
+            AppSettings.nowPlayingLayout.value = previousLayout
+            AppSettings.playerTheme.value = previousTheme
+            AppSettings.hideVolumeBar.value = previousDefault
+            AppSettings.hideVinylVolumeBar.value = previousVinyl
+            AppSettings.hidePosterVolumeBar.value = previousPoster
+            AppSettings.fullBleedArtwork.value = previousFullBleed
+            AppSettings.canvasOverCellular.value = previousCellular
+            AppSettings.spotifyCanvasAutoHide.value = previousAutoHide
+            AppSettings.effectiveSpotifyCanvasAutoHide.value = previousEffectiveAutoHide
+        }
+    }
 }

@@ -295,15 +295,16 @@ private val ART_BOX_TOP_PAD = 8.dp
  */
 private val VERSION_PILL_ART_INSET = 12.dp
 /**
- * Share of the motion-artwork banner's height given over to its dissolve.
+ * Share of the full-bleed cover banner's height given over to its dissolve.
  *
- * Kept to the lower seventh so almost the whole cover stays crisp and readable
- * while its foot still feathers into the backdrop instead of ending on a hard cut.
+ * Covers the lower ~38% with a C²-continuous smootherstep curve so the fade
+ * begins gently around 62% down the artwork and reaches 100% transparent right
+ * above the title text without an abrupt cutoff.
  */
-internal const val HERO_FADE_FRACTION = 0.14f
+internal const val HERO_FADE_FRACTION = 0.38f
 
 /** [HERO_FADE_FRACTION] on a short portrait window, where the banner is smaller. */
-internal const val COMPACT_HERO_FADE_FRACTION = 0.12f
+internal const val COMPACT_HERO_FADE_FRACTION = 0.32f
 
 /** How far the sleeve shrinks back while paused: the Apple Music touch. */
 private const val PAUSED_ART_SCALE = 0.86f
@@ -3233,6 +3234,7 @@ private fun NowPlayingScreenBody(args: NowPlayingArgs): Unit = with(args) {
                     artwork = art.request.takeIf { remoteArt != null },
                     artworkUrl = remoteArt,
                     artPx = artPx,
+                    playerTheme = playerTheme,
                     posterCanvas = canvas.takeIf { layout == NowPlayingLayout.POSTER && posterAnimatedArtwork && !reduceAnimation },
                     isPlaying = isPlaying,
                     isLoading = isLoading || audioVersionSwitching,
