@@ -1371,6 +1371,7 @@
     <string name="artist_signatures_unconfigured">Sin configurar — toca para establecer la URL de la API</string>
     <string name="artist_signatures_test_failed">No se pudo contactar con la API en esa URL</string>
     <string name="search_source_addons">Addons</string>
+    <string name="search_in_source">Buscar en %1$s</string>
     <string name="search_addons_none">No hay addons activados. Añade uno en Ajustes → Fuentes.</string>
     <string name="app_icon">Icono de la app</string>
     <string name="app_icon_default">Predeterminado</string>
@@ -2162,7 +2163,8 @@
 
     <string name="qobuz_sign_in_prompt">Sign in to stream Hi-Res directly</string>
     <string name="qobuz_account_title">Qobuz</string>
-    <string name="qobuz_sign_in_web">Sign in with Qobuz (Web)</string>
+        <string name="qobuz_sign_in_again">Iniciar sesión de nuevo</string>
+<string name="qobuz_sign_in_web">Sign in with Qobuz (Web)</string>
     <string name="qobuz_method_token">Auth Token</string>
     <string name="qobuz_token_label">User auth token</string>
     <string name="qobuz_show_advanced">Advanced app credentials</string>

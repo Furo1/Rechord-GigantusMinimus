@@ -1373,6 +1373,7 @@
     <string name="artist_signatures_unconfigured">未設定 — APIのURLを設定するにはタップしてください</string>
     <string name="artist_signatures_test_failed">そのURLでAPIに到達できませんでした</string>
     <string name="search_source_addons">アドオン</string>
+    <string name="search_in_source">%1$sで検索</string>
     <string name="search_addons_none">有効なアドオンがありません。設定 → ソースで追加してください。</string>
     <string name="app_icon">アプリアイコン</string>
     <string name="app_icon_default">デフォルト</string>
@@ -2158,7 +2159,8 @@
 
     <string name="qobuz_sign_in_prompt">Sign in to stream Hi-Res directly</string>
     <string name="qobuz_account_title">Qobuz</string>
-    <string name="qobuz_sign_in_web">Sign in with Qobuz (Web)</string>
+        <string name="qobuz_sign_in_again">もう一度ログイン</string>
+<string name="qobuz_sign_in_web">Sign in with Qobuz (Web)</string>
     <string name="qobuz_method_token">Auth Token</string>
     <string name="qobuz_token_label">User auth token</string>
     <string name="qobuz_show_advanced">Advanced app credentials</string>

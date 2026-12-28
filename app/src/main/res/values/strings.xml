@@ -31,6 +31,7 @@
     <string name="local_music">Local Music</string>
     <string name="search_source_youtube" translatable="false">YouTube</string>
     <string name="search_source_addons">Addons</string>
+    <string name="search_in_source">Search in %1$s</string>
     <string name="search_addons_none">No addons are enabled. Add one in Settings → Sources.</string>
     <string name="addon_blocked_title">Can\'t play this song</string>
     <string name="addon_blocked_quality">Audio quality on %1$s is set to %2$s. Songs from %3$s only play at Lossless — change it in Settings → Audio quality to play this one.</string>
@@ -2081,7 +2082,8 @@
 
     <string name="qobuz_sign_in_prompt">Sign in to stream Hi-Res directly</string>
     <string name="qobuz_account_title">Qobuz</string>
-    <string name="qobuz_sign_in_web">Sign in with Qobuz (Web)</string>
+        <string name="qobuz_sign_in_again">Sign in again</string>
+<string name="qobuz_sign_in_web">Sign in with Qobuz (Web)</string>
     <string name="qobuz_method_token">Auth Token</string>
     <string name="qobuz_token_label">User auth token</string>
     <string name="qobuz_show_advanced">Advanced app credentials</string>

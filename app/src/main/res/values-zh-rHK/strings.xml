@@ -1375,6 +1375,7 @@
     <string name="saved_on_this_device">已儲存在這部裝置上</string>
     <string name="direct_source_stream_in_party">在 Listen Together 派對中時關閉</string>
     <string name="search_source_addons">外掛</string>
+    <string name="search_in_source">在%1$s中搜尋</string>
     <string name="search_addons_none">尚未啟用任何外掛。請在「設定 → 來源」中新增。</string>
     <string name="direct_source_stream">直接從來源串流</string>
     <string name="spotify_use_spdc_token">使用 sp_dc 權杖</string>
@@ -2152,7 +2153,8 @@
 
     <string name="qobuz_sign_in_prompt">Sign in to stream Hi-Res directly</string>
     <string name="qobuz_account_title">Qobuz</string>
-    <string name="qobuz_sign_in_web">Sign in with Qobuz (Web)</string>
+        <string name="qobuz_sign_in_again">重新登入</string>
+<string name="qobuz_sign_in_web">Sign in with Qobuz (Web)</string>
     <string name="qobuz_method_token">Auth Token</string>
     <string name="qobuz_token_label">User auth token</string>
     <string name="qobuz_show_advanced">Advanced app credentials</string>

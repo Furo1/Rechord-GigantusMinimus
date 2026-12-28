@@ -80,7 +80,6 @@ import com.music.bitchord.playback.syncEditedSongsMetadataInPlayer
 import com.music.bitchord.ui.AddonBlockedAlert
 import com.music.bitchord.ui.MainViewModel
 import com.music.bitchord.ui.components.AccountProfileSelector
-import com.music.bitchord.ui.components.AppLanguageDialog
 import com.music.bitchord.ui.components.AudioPipelineDialog
 import com.music.bitchord.ui.components.BackgroundPlaybackNoticeHost
 import com.music.bitchord.ui.components.ChoiceAlert
@@ -277,8 +276,8 @@ private fun YtMusicWebSessionOverlay(
                         if (accepted) {
                             shell.webSession = null
                             if (mode == WebSessionMode.SIGN_IN) {
-                                viewModel.navigator.clear()
-                                shell.selectedTab = TAB_LIBRARY
+                                shell.selectedTab =
+                                    viewModel.navigator.switchTab(shell.selectedTab, TAB_LIBRARY, fresh = true)
                             }
                         } else {
                             captureFailed = true
@@ -572,14 +571,6 @@ private fun AppLocalAndAccountDialogs(
                 viewModel.navigator.push(AppRoute.Settings)
             },
             onDismiss = { modals.showAccountSelector = false },
-        )
-    }
-
-    if (modals.showAppLanguage) {
-        BackHandler { modals.showAppLanguage = false }
-        AppLanguageDialog(
-            hazeState = shell.hazeState,
-            onDismiss = { modals.showAppLanguage = false },
         )
     }
 
