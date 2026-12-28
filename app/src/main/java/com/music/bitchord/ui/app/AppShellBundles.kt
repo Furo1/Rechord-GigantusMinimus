@@ -229,7 +229,9 @@ internal fun rememberAppChromeScrollBundle(
                 currentListState.firstVisibleItemScrollOffset > threshold
         }
     }
-    val replayEntryId = viewModel.navigator.entries.lastOrNull { it.route == AppRoute.Replay }?.id
+    val replayEntryId = viewModel.navigator.run {
+        entries.lastOrNull { it.route == AppRoute.Replay } ?: allEntries.lastOrNull { it.route == AppRoute.Replay }
+    }?.id
     val replayListState = remember(replayEntryId, shell.replayLandingPage) { LazyListState() }
     val replayScrolled by remember(replayListState) {
         derivedStateOf {
@@ -433,7 +435,6 @@ internal fun AppShellLifecycleEffects(
     visibleEntryPresent: Boolean,
     detail: DetailPage?,
     topDetail: DetailPage?,
-    detailStack: List<DetailPage>,
     currentFeed: MainViewModel.Feed?,
     updateNotice: AppUpdateChecker.UpdateInfo?,
     nowPlayingLayout: NowPlayingLayout,
@@ -635,24 +636,35 @@ internal fun AppShellLifecycleEffects(
         if (currentFeed == MainViewModel.Feed.HOME) viewModel.onHomeShown()
         if (currentFeed == MainViewModel.Feed.LIBRARY) viewModel.onLibraryShown()
     }
-    LaunchedEffect(detailStack.map { it.browseId }) {
-        val open = detailStack.mapTo(HashSet()) { it.browseId }
-        open.add("local:all")
+    AppHeldPagesEffect(shell, viewModel)
+    LaunchedEffect(shell.yearStoryOpen) {
+        if (shell.yearStoryOpen) controller?.pause()
+    }
+}
+
+/**
+ * Lets go of what is remembered for a page once no tab can come back to it.
+ * Pages under the other tabs count as open, and go without the stack on screen
+ * changing when the listener or the mode does.
+ */
+@Composable
+private fun AppHeldPagesEffect(shell: AppShellState, viewModel: MainViewModel) {
+    val navigator = viewModel.navigator
+    val held by viewModel.heldPageIds.collectAsStateWithLifecycle()
+    val routeKeys = navigator.allEntries.map { AppDestination.Route(it).key }
+    LaunchedEffect(held, routeKeys) {
+        // Read now rather than from the keys, which can be a frame apart.
+        val pages = viewModel.heldPageIds.value
+        val open = pages + "local:all"
         shell.detailListStates.keys.retainAll(open)
         shell.localFolderStates.keys.retainAll(open)
-    }
-    val livePageKeys = navigator.entries.map { AppDestination.Route(it).key } +
-        detailStack.map { AppDestination.Release(it.browseId).key }
-    LaunchedEffect(livePageKeys) {
-        val live = livePageKeys.toSet()
+        val live = navigator.allEntries.mapTo(HashSet()) { AppDestination.Route(it).key }
+        pages.mapTo(live) { AppDestination.Release(it).key }
         val gone = shell.pageKeysSeen.filter { it !in live }
         gone.forEach(shell.pageStates::removeState)
         shell.pageKeysSeen.removeAll(gone.toSet())
         shell.artistShelfGridStates.keys.retainAll(live)
         shell.artistShelfListStates.keys.retainAll(live)
-    }
-    LaunchedEffect(shell.yearStoryOpen) {
-        if (shell.yearStoryOpen) controller?.pause()
     }
 }
 
