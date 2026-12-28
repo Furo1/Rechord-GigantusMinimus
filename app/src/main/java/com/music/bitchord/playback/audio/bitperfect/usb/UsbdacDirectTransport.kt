@@ -786,8 +786,8 @@ internal class UsbdacDirectTransport private constructor(
     /** Adds the stream to the tally. Only one that had a fault gets a line, with its final counters. */
     private fun noteStreamEnd() {
         if (!streamEndNoted.compareAndSet(false, true)) return
-        val loss = losses.finish(SystemClock.elapsedRealtime())
         val stats = runCatching { stream.stats() }.getOrNull() ?: lastStats
+        val loss = losses.finish(SystemClock.elapsedRealtime(), stats?.lostFrames ?: 0L)
         if (stats != null) {
             lastStats = stats
             UsbSessionTally.process.streamClosed(
@@ -860,7 +860,7 @@ internal class UsbdacDirectTransport private constructor(
             }
             is DacEvent.LostFrames -> {
                 // The stats poll writes the line, with counters read after the loss.
-                losses.lost(event.frames, SystemClock.elapsedRealtime())
+                losses.lost(SystemClock.elapsedRealtime())
             }
             is DacEvent.FeedbackStale -> {
                 AppDiagnostics.recordUsb("USB feedback stale: usb=$usbIds${surroundings(lastStats)}")
@@ -952,7 +952,7 @@ internal class UsbdacDirectTransport private constructor(
             lastReportedUnderruns = stats.underruns
             AppDiagnostics.recordUsb("USB underruns: usb=$usbIds count=${stats.underruns}${surroundings(stats)}")
         }
-        val loss = losses.due(now)
+        val loss = losses.due(now, stats.lostFrames)
         val totalReportedAt = lostTotalReportedAtMs
         if (loss != null) {
             lastReportedLost = stats.lostFrames
@@ -964,6 +964,7 @@ internal class UsbdacDirectTransport private constructor(
             (totalReportedAt == null || now - totalReportedAt >= UsbLossSummary.WINDOW_MS)
         ) {
             lastReportedLost = stats.lostFrames
+            losses.told(stats.lostFrames)
             lostTotalReportedAtMs = now
             AppDiagnostics.recordUsb("USB frames lost total: usb=$usbIds${surroundings(stats)}")
         }
