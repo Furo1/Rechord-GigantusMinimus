@@ -347,6 +347,32 @@ class AppNavigatorTest {
         assertEquals(SearchTap.CLEAR_AND_FOCUS, searchTapFor(true, wasAtRoot = true, landsAtRoot = true, queryBlank = true))
     }
 
+    @Test
+    fun trimParkedDropsInactiveTabTrailsWithoutTouchingActiveTab() = with(Tabs()) {
+        pages.push("album")
+        navigator.push(AppRoute.History)
+        navigator.switchTab(HOME, LIBRARY)
+        pages.push("playlist")
+        navigator.push(AppRoute.Replay)
+
+        navigator.trimParked()
+
+        // Active tab stays completely intact (including when switched away later).
+        assertEquals(listOf("playlist"), open)
+        assertEquals(AppRoute.Replay, navigator.visibleRoute())
+        assertEquals(setOf("playlist"), pages.ids())
+
+        // Inactive tab was evicted cleanly.
+        navigator.switchTab(LIBRARY, HOME)
+        assertTrue(open.isEmpty())
+        assertTrue(navigator.entries.isEmpty())
+
+        // Returning to LIBRARY still restores its active trail (not marked stale).
+        navigator.switchTab(HOME, LIBRARY)
+        assertEquals(listOf("playlist"), open)
+        assertEquals(AppRoute.Replay, navigator.visibleRoute())
+    }
+
     private companion object {
         const val HOME = 0
         const val LIBRARY = 1

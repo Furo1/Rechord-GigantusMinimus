@@ -1630,7 +1630,10 @@ internal object BitPerfectOutput {
             audio?.registerAudioPlaybackCallback(callback, android.os.Handler(android.os.Looper.getMainLooper()));
             { audio?.unregisterAudioPlaybackCallback(callback) }
         },
-        later = { delayMs, task -> parkTimer.schedule(task, delayMs, TimeUnit.MILLISECONDS) },
+        later = { delayMs, task ->
+            val future = parkTimer.schedule(task, delayMs, TimeUnit.MILLISECONDS);
+            { future.cancel(false) }
+        },
         taken = { focus.taken || appContextForApprovals?.let(::isAnotherAppPlayingMedia) == true },
         release = { releaseParked("another app has the audio") },
     )

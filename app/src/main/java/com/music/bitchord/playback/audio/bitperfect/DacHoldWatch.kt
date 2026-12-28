@@ -8,12 +8,14 @@ package com.music.bitchord.playback.audio.bitperfect
 internal class DacHoldWatch(
     /** Starts telling of every change in what the phone plays; returns how to stop that. */
     private val follow: (onChange: () -> Unit) -> (() -> Unit),
-    private val later: (delayMs: Long, task: () -> Unit) -> Unit,
+    /** Schedules [task] after [delayMs] and returns how to cancel it if superseded or stopped. */
+    private val later: (delayMs: Long, task: () -> Unit) -> (() -> Unit),
     private val taken: () -> Boolean,
     private val release: () -> Unit,
 ) {
     private var stopFollowing: (() -> Unit)? = null
     private var epoch = 0
+    private val pending = arrayOfNulls<() -> Unit>(LOOKS_MS.size)
 
     val watching: Boolean @Synchronized get() = stopFollowing != null
 
@@ -29,17 +31,39 @@ internal class DacHoldWatch(
     @Synchronized
     fun stop() {
         epoch++
+        cancelPendingLocked()
         stopFollowing?.invoke()
         stopFollowing = null
     }
 
     @Synchronized
-    private fun isCurrent(watch: Int) = watch == epoch && stopFollowing != null
+    private fun takeSlotIfCurrent(watch: Int, slot: Int): Boolean {
+        if (watch != epoch || stopFollowing == null) return false
+        pending[slot] = null
+        return true
+    }
+
+    private fun cancelPendingLocked() {
+        for (i in pending.indices) {
+            pending[i]?.invoke()
+            pending[i] = null
+        }
+    }
 
     /** Android tells of a player before its sound is known, and a short sound is not worth the DAC. */
+    @Synchronized
     private fun look(watch: Int) {
-        for (delay in LOOKS_MS) {
-            later(delay) { if (isCurrent(watch) && taken()) release() }
+        if (watch != epoch || stopFollowing == null) return
+        for (slot in LOOKS_MS.indices) {
+            // Keep the short check non-starving while re-arming the final slow-start check.
+            if (slot == LOOKS_MS.lastIndex) {
+                pending[slot]?.invoke()
+            } else if (pending[slot] != null) {
+                continue
+            }
+            pending[slot] = later(LOOKS_MS[slot]) {
+                if (takeSlotIfCurrent(watch, slot) && taken()) release()
+            }
         }
     }
 

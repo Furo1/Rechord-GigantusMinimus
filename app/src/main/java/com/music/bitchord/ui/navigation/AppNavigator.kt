@@ -224,6 +224,15 @@ class AppNavigator(
         stalePages = detailDepth()
     }
 
+    /**
+     * Drops routes and release pages parked under inactive tabs to reclaim
+     * memory under OS pressure, leaving the active tab on screen untouched.
+     */
+    fun trimParked() {
+        parked.clear()
+        dropParkedDetails(null)
+    }
+
     /** Clears everything, then opens [routes] from the bare tab. */
     fun reset(vararg routes: AppRoute) {
         clear()

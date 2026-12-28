@@ -2,6 +2,8 @@ package com.music.bitchord.ui.app
 
 import android.Manifest
 import android.app.Activity
+import android.content.ComponentCallbacks2
+import android.content.res.Configuration
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -649,7 +651,27 @@ internal fun AppShellLifecycleEffects(
  */
 @Composable
 private fun AppHeldPagesEffect(shell: AppShellState, viewModel: MainViewModel) {
+    val context = LocalContext.current
     val navigator = viewModel.navigator
+    DisposableEffect(context, navigator) {
+        val app = context.applicationContext
+        val callbacks = object : ComponentCallbacks2 {
+            override fun onConfigurationChanged(newConfig: Configuration) = Unit
+            @Suppress("DEPRECATION")
+            override fun onLowMemory() = navigator.trimParked()
+            override fun onTrimMemory(level: Int) {
+                // Keep parked tab trails across normal app switching (TRIM_MEMORY_UI_HIDDEN = 20)
+                // and ordinary background caching (TRIM_MEMORY_BACKGROUND = 40); evict only
+                // under real OS memory pressure.
+                val underPressure = level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                    level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+                    level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE
+                if (underPressure) navigator.trimParked()
+            }
+        }
+        app.registerComponentCallbacks(callbacks)
+        onDispose { app.unregisterComponentCallbacks(callbacks) }
+    }
     val held by viewModel.heldPageIds.collectAsStateWithLifecycle()
     val routeKeys = navigator.allEntries.map { AppDestination.Route(it).key }
     LaunchedEffect(held, routeKeys) {

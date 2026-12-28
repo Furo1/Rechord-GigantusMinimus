@@ -171,7 +171,7 @@ internal object UsbdacSilentKeepAlive {
     @Volatile private var stallDetected: Boolean = false
     private var track: AudioTrack? = null
     /** This phone cannot keep a track pinned to its speaker playing; see [startOnExecutor]. */
-    private var pinningFails = false
+    @Volatile private var pinningFails = false
 
     /**
      * Direct USB bypasses AudioFlinger on all Android versions (API 26+), so without

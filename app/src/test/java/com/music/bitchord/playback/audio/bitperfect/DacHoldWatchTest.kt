@@ -16,7 +16,11 @@ class DacHoldWatchTest {
             changed = onChange
             { changed = null }
         },
-        later = { delayMs, task -> due += now + delayMs to task },
+        later = { delayMs, task ->
+            val entry = now + delayMs to task
+            due += entry
+            { due.remove(entry) }
+        },
         taken = { otherAppPlays },
         release = {
             releases++
@@ -98,5 +102,21 @@ class DacHoldWatchTest {
         runTo(10_000)
         assertEquals(0, releases)
         assertEquals(null, changed)
+    }
+
+    @Test
+    fun repeatedChangesDoNotQueueDuplicatesOrStarveReleaseAndStopCancelsAll() {
+        watch.start()
+        assertEquals(2, due.size)
+        otherAppPlays = true
+        // Churning playback config every 200 ms must neither grow the queue nor postpone the 500 ms check.
+        runTo(200)
+        changed?.invoke()
+        runTo(400)
+        changed?.invoke()
+        assertEquals(2, due.size)
+        runTo(500)
+        assertEquals(1, releases)
+        assertTrue(due.isEmpty())
     }
 }
