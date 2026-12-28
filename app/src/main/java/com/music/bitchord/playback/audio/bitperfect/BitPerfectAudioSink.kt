@@ -118,7 +118,7 @@ internal class BitPerfectAudioSink(
     /** The latest stream fault, kept so a fall back to normal output can say why. */
     internal var lastFault: FaultNote? = null
         private set
-    /** When the current output opened, until its first confirmed audio; see [SLOW_START_MS]. */
+    /** When the current output opened, until its first confirmed audio; see [noteFirstAudio]. */
     private var openedAtMs: Long? = null
     private var playedAtMs: Long? = null
     /** The fault being recovered from, until the next candidate opens with the retained PCM. */
@@ -1141,7 +1141,7 @@ internal class BitPerfectAudioSink(
         openedAtMs = null
         val now = clock()
         val took = now - opened
-        if (took < SLOW_START_MS) return
+        if (!OutputDiagnostics.shouldReportSlowStart(took)) return
         val active = transport ?: return
         val played = playedAtMs ?: now
         val leadInMs = if (active.sampleRate > 0) leadFrames * 1000 / active.sampleRate else 0L
@@ -1288,7 +1288,6 @@ internal class BitPerfectAudioSink(
          * fault until audio is confirmed again.
          */
         internal const val FAILOVER_LIMIT_MS = 4_000L
-        private const val SLOW_START_MS = 1_500L
         /** Confirmed audio on one opening after which the output counts as recovered. */
         internal const val STEADY_PLAYBACK_MS = 10_000L
         internal const val USB_STARVATION_PAUSE_MS = 1_500L

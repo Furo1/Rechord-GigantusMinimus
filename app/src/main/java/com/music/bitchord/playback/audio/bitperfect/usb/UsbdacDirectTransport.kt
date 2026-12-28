@@ -33,6 +33,7 @@ import com.music.bitchord.playback.audio.bitperfect.UsbVolumeMode
 import com.music.bitchord.playback.audio.bitperfect.VolumeKind
 import com.music.bitchord.playback.audio.bitperfect.WriteResult
 import com.music.bitchord.playback.audio.bitperfect.nextTransportGeneration
+import com.music.bitchord.playback.diagnostics.PhoneFacts
 import dev.usbdac.DacCapabilities
 import dev.usbdac.DacErrorCode
 import dev.usbdac.DacEvent
@@ -208,6 +209,8 @@ internal class UsbdacDirectTransport private constructor(
     @Volatile private var lastReportedUnderruns = 0L
     @Volatile private var lastStats: DacStreamStats? = null
     private var lastReportedLost = 0L
+    private var lostTotalReportedAtMs: Long? = null
+    private val losses = UsbLossSummary()
     private var lastReportedStalls = 0L
 
     // Native DSD wire-word accumulator: DacStream.write expects multiples of channels * subslotBytes.
@@ -755,6 +758,7 @@ internal class UsbdacDirectTransport private constructor(
 
     private fun closeStreamOnly() {
         if (!streamClosed.compareAndSet(false, true)) return
+        losses.finish(SystemClock.elapsedRealtime())?.let(::reportLoss)
         lastStats?.let { stats ->
             if (leftUnreported(stats.underruns, lastReportedUnderruns)) {
                 AppDiagnostics.recordUsb(
@@ -790,8 +794,8 @@ internal class UsbdacDirectTransport private constructor(
                 }
             }
             is DacEvent.LostFrames -> {
-                val fb = UsbdacTelemetry.feedbackDiagnosticsSuffix(format.pacing, runCatching { stream.stats() }.getOrNull())
-                AppDiagnostics.recordUsb("USB lost frames: usb=$usbIds frames=${event.frames} elapsedMs=$streamElapsedMs$fb")
+                // The stats poll writes the line, with counters read after the loss.
+                losses.lost(event.frames, SystemClock.elapsedRealtime())
             }
             is DacEvent.FeedbackStale -> {
                 val fb = UsbdacTelemetry.feedbackDiagnosticsSuffix(format.pacing, runCatching { stream.stats() }.getOrNull())
@@ -883,12 +887,38 @@ internal class UsbdacDirectTransport private constructor(
                 "USB underruns: usb=$usbIds count=${stats.underruns} lost=${stats.lostFrames} fbLocked=${stats.feedbackLocked} elapsedMs=$streamElapsedMs$fb",
             )
         }
-        if (stats.lostFrames > lastReportedLost) {
+        val now = SystemClock.elapsedRealtime()
+        losses.due(now)?.let(::reportLoss)
+        val totalReportedAt = lostTotalReportedAtMs
+        if (stats.lostFrames > lastReportedLost &&
+            (totalReportedAt == null || now - totalReportedAt >= UsbLossSummary.WINDOW_MS)
+        ) {
             lastReportedLost = stats.lostFrames
+            lostTotalReportedAtMs = now
             AppDiagnostics.recordUsb(
                 "USB frames lost total: usb=$usbIds lost=${stats.lostFrames} timeouts=${stats.urbTimeouts} short=${stats.shortPackets} elapsedMs=$streamElapsedMs",
             )
         }
+    }
+
+    /**
+     * Late work on our side shows in the 10 ms counters and the submit gap. With those at rest,
+     * the phone's USB or the DAC dropped the audio; the screen and heat are its usual company.
+     */
+    private fun reportLoss(loss: UsbLossSummary.Report) {
+        val stats = lastStats
+        val counters = stats?.let {
+            " lateRetire=${it.callbackRetirementLossOver10ms} workerGaps=${it.workerGapOver10ms} " +
+                "maxSubmitGapMs=${it.maxSubmitGapUs / 1_000L} zeroPackets=${it.zeroPackets} " +
+                "queue=${it.adaptiveQueueSlots} queueChanges=${it.adaptiveQueueChanges}"
+        }.orEmpty()
+        val phone = UsbDirectDevices.applicationContext()
+            ?.let { context -> runCatching { PhoneFacts.displayState(context) }.getOrNull() }
+            ?.let { " phone=[$it]" }.orEmpty()
+        AppDiagnostics.recordUsb(
+            "USB lost frames: usb=$usbIds $loss$counters" +
+                "${UsbdacTelemetry.feedbackDiagnosticsSuffix(format.pacing, stats)} elapsedMs=$streamElapsedMs$phone",
+        )
     }
 
     private fun maybeReportStandardStreamFailure(error: DacException, mappedMessage: String) {

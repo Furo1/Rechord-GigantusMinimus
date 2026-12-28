@@ -16,6 +16,7 @@ import dev.usbdac.DacException
 internal object OutputDiagnostics {
     private const val MAX_ATTEMPTS = 480
     private const val MAX_DISTINCT = 32
+    private const val SLOW_START_MS = 1_500L
     private val allowed = Regex("[^A-Za-z0-9_@:;/=. |-]")
     private val opens = HashMap<String, Int>()
     private val failures = HashMap<String, Int>()
@@ -135,6 +136,8 @@ internal object OutputDiagnostics {
 
     fun audioTrackUnderrunLine(driver: String, rate: Int, bits: Int, count: Int, sinceOpenMs: Long): String =
         "AudioTrack underruns: $count on $driver ${rate}Hz/${bits}bit, ${sinceOpenMs} ms after open"
+
+    fun shouldReportSlowStart(tookMs: Long): Boolean = tookMs >= SLOW_START_MS
 
     fun slowStartLine(driver: String, totalMs: Long, openToPlayMs: Long, playToAudioMs: Long, leadInMs: Long): String =
         "slow start: $driver took $totalMs ms from open to first audio " +
