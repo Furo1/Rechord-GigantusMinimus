@@ -90,6 +90,7 @@ fun NowPlayingLayoutPicker(
     showTitle: Boolean = true,
     initialPage: NowPlayingLayout = selected,
     hideVolumeFor: ((NowPlayingLayout) -> Boolean)? = null,
+    playerThemeFor: ((NowPlayingLayout) -> PlayerTheme)? = null,
     options: (@Composable (NowPlayingLayout) -> Unit)? = null,
     defaultArtworkFullBleed: Boolean? = null,
     defaultArtworkNativeAspect: Boolean? = null,
@@ -166,7 +167,7 @@ fun NowPlayingLayoutPicker(
                                 hideVolume = hideVolumeFor?.invoke(layouts[page]),
                                 fullBleed = defaultArtworkFullBleed,
                                 nativeAspect = defaultArtworkNativeAspect,
-                                playerTheme = defaultPlayerTheme,
+                                playerTheme = playerThemeFor?.invoke(layouts[page]) ?: defaultPlayerTheme,
                                 seekbarStyle = defaultSeekbarStyle,
                                 modifier = Modifier.fillMaxSize(),
                                 landscape = true,
@@ -234,7 +235,7 @@ fun NowPlayingLayoutPicker(
                                     hideVolume = hideVolumeFor?.invoke(layouts[page]),
                                     fullBleed = defaultArtworkFullBleed,
                                     nativeAspect = defaultArtworkNativeAspect,
-                                    playerTheme = defaultPlayerTheme,
+                                    playerTheme = playerThemeFor?.invoke(layouts[page]) ?: defaultPlayerTheme,
                                     seekbarStyle = defaultSeekbarStyle,
                                     modifier = Modifier.fillMaxSize(),
                                     landscape = true,
@@ -294,7 +295,7 @@ fun NowPlayingLayoutPicker(
                             hideVolume = hideVolumeFor?.invoke(layouts[page]),
                             fullBleed = defaultArtworkFullBleed,
                             nativeAspect = defaultArtworkNativeAspect,
-                            playerTheme = defaultPlayerTheme,
+                            playerTheme = playerThemeFor?.invoke(layouts[page]) ?: defaultPlayerTheme,
                             seekbarStyle = defaultSeekbarStyle,
                             modifier = Modifier.fillMaxWidth().height(cardHeight),
                             highlighted = pages.currentPage == page,
@@ -335,7 +336,7 @@ private fun LayoutPreview(
     landscape: Boolean = false, highlighted: Boolean = false,
 ) {
     val savedHideVolume by PlayerSettings.hideVolumeBarFor(layout).collectAsStateWithLifecycle()
-    val savedPlayerTheme by PlayerSettings.playerTheme.collectAsStateWithLifecycle()
+    val savedPlayerTheme by PlayerSettings.playerThemeFor(layout).collectAsStateWithLifecycle()
     val volumeHidden = hideVolume ?: savedHideVolume
     val shape = RoundedCornerShape(22.dp)
     val tint = MaterialTheme.colorScheme.primary
