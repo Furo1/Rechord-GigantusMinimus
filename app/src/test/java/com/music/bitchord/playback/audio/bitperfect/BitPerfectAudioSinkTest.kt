@@ -295,7 +295,7 @@ class BitPerfectAudioSinkTest {
     private class ParkingOutputs(val fake: FakeOutputs = FakeOutputs()) : BitPerfectOutputs by fake {
         var parks = 0
         var discards = 0
-        override fun park(requester: Any): Boolean {
+        override fun park(requester: Any, resting: Boolean): Boolean {
             parks++
             fake.release(requester)
             return true
