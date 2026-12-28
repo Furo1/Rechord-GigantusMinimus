@@ -196,6 +196,7 @@ internal class UsbdacDirectTransport private constructor(
 
     /** The last moment of the track never reported back; it is taken as played so the queue moves on. */
     private var drainAssumed = false
+    private val stranded = UsbStrandedFrames()
     private var lastStatsAtMs = 0L
     private var lastKeepAliveCheckAtMs = 0L
 
@@ -464,6 +465,7 @@ internal class UsbdacDirectTransport private constructor(
         UsbdacHintSession.stop(generation)
         watchdog.reset()
         drainAssumed = false
+        stranded.reset()
         acceptedFrames = 0L
         finalFrame = null
         pendingNativeDrain = false
@@ -535,7 +537,8 @@ internal class UsbdacDirectTransport private constructor(
 
         val now = SystemClock.elapsedRealtime()
         var stats: DacStreamStats? = null
-        if (now - lastStatsAtMs >= STATS_POLL_MS) {
+        val statsDue = now - lastStatsAtMs >= STATS_POLL_MS
+        if (statsDue) {
             lastStatsAtMs = now
             if (backgroundGuardsWanted) {
                 UsbdacWakeLock.refresh(generation, now)
@@ -570,6 +573,7 @@ internal class UsbdacDirectTransport private constructor(
                 return HealthSnapshot(generation, TransportState.FAILED, confirmedFrames(), err, lastVerification)
             }
         }
+        if (statsDue) settleStrandedFrames()
         if (!isConfirmedDrained(mappedState)) {
             checkProgress(now)?.let { stalled ->
                 return HealthSnapshot(generation, TransportState.FAILED, confirmedFrames(), stalled, lastVerification)
@@ -613,7 +617,27 @@ internal class UsbdacDirectTransport private constructor(
         }
     }
 
+    /** What is over and done with: played by the DAC, or lost on the way to it. */
     private fun confirmedFrames(): Long {
+        val played = playedFrames()
+        return if (stranded.frames == 0L) played else (played + stranded.frames).coerceAtMost(acceptedFrames)
+    }
+
+    /** Stops waiting for frames the DAC never took, once the stream has nothing left to play. */
+    private fun settleStrandedFrames() {
+        val played = playedFrames()
+        if (acceptedFrames - played <= stranded.frames) return
+        // DSD bytes still short of a whole word have not reached usbdac yet.
+        val held = nativeDsdStaging?.position()?.toLong() ?: 0L
+        val pending = runCatching { output.latencyFrames }.getOrDefault(Long.MAX_VALUE)
+        if (!stranded.check(acceptedFrames, played, maxOf(held, pending))) return
+        AppDiagnostics.recordUsb(
+            "USB frames set aside: usb=$usbIds frames=${stranded.frames} lost=${lastStats?.lostFrames} " +
+                "played=$played of $acceptedFrames elapsedMs=$streamElapsedMs",
+        )
+    }
+
+    private fun playedFrames(): Long {
         val played = runCatching { output.playedFrames }.getOrDefault(0L).coerceAtLeast(0L)
         // DsdDopOutput.playedFrames already scales carrier frames x2 to DSD byte-frames.
         // For NATIVE_DSD, scale via format.counterRateHz if usbdac ever counts wire words
