@@ -177,6 +177,9 @@ internal interface BitPerfectOutputs {
     /** Another app holds the audio, so an idle DAC is given up quickly. */
     fun audioTakenByAnotherApp(): Boolean = false
 
+    /** How long Direct USB may keep the DAC through a passing loss of audio; null to give it up as usual. */
+    fun briefFocusHoldMs(): Long? = null
+
     /**
      * Whether playback stands still because someone wants it to: the listener paused,
      * the queue ended or another app has the audio. False while it only waits for data.
@@ -1081,6 +1084,8 @@ internal object BitPerfectOutput {
             override fun discardParked(requester: Any) = this@BitPerfectOutput.discardParked(requester)
 
             override fun audioTakenByAnotherApp() = focus.taken || isAnotherAppPlayingMedia(app)
+
+            override fun briefFocusHoldMs() = focus.briefHoldMs
 
             override fun pausedByListener() = focus.stopped || focus.taken
 

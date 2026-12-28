@@ -343,7 +343,13 @@ internal class BitPerfectAudioSink(
             if (acceptedWireFrames > 0 || taken) {
                 val pausedAt = pausedAtMs ?: clock().also { pausedAtMs = it }
                 val elapsed = clock() - pausedAt
-                if (elapsed >= if (taken) FOCUS_RELEASE_MS else IDLE_RELEASE_MS) {
+                val releaseAfter = when {
+                    !taken -> IDLE_RELEASE_MS
+                    // Android's own outputs mute the other app, so only Direct USB waits longer.
+                    active.driver == BitPerfectDriver.USB_DIRECT -> outputs.briefFocusHoldMs() ?: FOCUS_RELEASE_MS
+                    else -> FOCUS_RELEASE_MS
+                }
+                if (elapsed >= releaseAfter) {
                     focusPollScheduled = false
                     focusPollEpoch++
                     yieldedAt = if (taken) outputs.listenerActions() else null
@@ -356,12 +362,14 @@ internal class BitPerfectAudioSink(
                     outputs.publishIdle(this)
                     return
                 }
-                if (!taken && !focusPollScheduled) {
-                    val remaining = IDLE_RELEASE_MS - elapsed
-                    if (remaining > FOCUS_POLL_MS) {
+                if (!focusPollScheduled) {
+                    val remaining = releaseAfter - elapsed
+                    // Nothing else ticks a paused sink, and a passing loss can turn into a lasting one.
+                    val wait = if (taken) minOf(remaining + WAKE_MARGIN_MS, FOCUS_RELEASE_MS) else FOCUS_POLL_MS
+                    if (taken || remaining > FOCUS_POLL_MS) {
                         focusPollScheduled = true
                         val epoch = focusPollEpoch
-                        wakeAfter(FOCUS_POLL_MS) {
+                        wakeAfter(wait) {
                             if (focusPollEpoch == epoch) {
                                 focusPollScheduled = false
                                 tick()

@@ -770,6 +770,86 @@ class BitPerfectAudioSinkTest {
         assertTrue(fake.opened.single().released)
     }
 
+    /** A paused sink whose audio another app took, with a clock that runs its scheduled checks in order. */
+    private class FocusLoss(driver: BitPerfectDriver) {
+        var now = 0L
+        var taken = false
+        var hold: Long? = FocusHandoff.BRIEF_HOLD_MS
+        private val wakes = mutableListOf<Pair<Long, () -> Unit>>()
+        val fake = FakeOutputs().apply { this.driver = driver }
+        val sink = BitPerfectAudioSink(
+            object : BitPerfectOutputs by fake {
+                override fun audioTakenByAnotherApp() = taken
+                override fun briefFocusHoldMs() = hold
+            },
+            { delay, check -> wakes += (now + delay) to check },
+        ) { now }
+
+        fun runTo(time: Long) {
+            while (true) {
+                val next = wakes.filter { it.first <= time }.minByOrNull { it.first } ?: break
+                wakes.remove(next)
+                now = maxOf(now, next.first)
+                next.second()
+            }
+            now = time
+        }
+    }
+
+    private fun playThenLose(driver: BitPerfectDriver, hold: Long? = FocusHandoff.BRIEF_HOLD_MS) =
+        FocusLoss(driver).apply {
+            this.hold = hold
+            sink.configure(config(format()))
+            sink.play()
+            sink.handleBuffer(pcm16(441), 0, 1)
+            sink.pause()
+            taken = true
+        }
+
+    @Test
+    fun aPassingLossKeepsTheUsbDacOpen() {
+        val loss = playThenLose(BitPerfectDriver.USB_DIRECT)
+        loss.runTo(1_000)
+        val transport = loss.fake.opened.single()
+        assertFalse(transport.released)
+        assertFalse("nothing plays over the other app", transport.playing)
+
+        loss.taken = false
+        loss.sink.play()
+        assertTrue(transport.playing)
+        loss.runTo(10_000)
+        assertFalse(transport.released)
+        assertEquals(1, loss.fake.opened.size)
+    }
+
+    @Test
+    fun aLongerLossGivesTheUsbDacUpWithoutAnotherTick() {
+        val loss = playThenLose(BitPerfectDriver.USB_DIRECT)
+        loss.runTo(FocusHandoff.BRIEF_HOLD_MS - 1)
+        assertFalse(loss.fake.opened.single().released)
+        loss.runTo(FocusHandoff.BRIEF_HOLD_MS + 50)
+        assertTrue(loss.fake.opened.single().released)
+    }
+
+    @Test
+    fun aPassingLossThatTurnsLastingGivesTheUsbDacUpSoon() {
+        val loss = playThenLose(BitPerfectDriver.USB_DIRECT, hold = FocusHandoff.REPEATED_HOLD_MS)
+        loss.runTo(1_000)
+        assertFalse(loss.fake.opened.single().released)
+        loss.hold = null
+        loss.runTo(1_000 + BitPerfectAudioSink.FOCUS_RELEASE_MS)
+        assertTrue(loss.fake.opened.single().released)
+    }
+
+    @Test
+    fun androidsOwnOutputsAreGivenUpAtOnceEvenForAPassingLoss() {
+        for (driver in listOf(BitPerfectDriver.ANDROID_MIXER, BitPerfectDriver.AAUDIO_EXCLUSIVE)) {
+            val loss = playThenLose(driver)
+            loss.runTo(BitPerfectAudioSink.FOCUS_RELEASE_MS + 50)
+            assertTrue(driver.name, loss.fake.opened.single().released)
+        }
+    }
+
     @Test
     fun aReleasedDacIsClaimedOnlyOnceTheAudioStaysOurs() {
         var now = 0L
