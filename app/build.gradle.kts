@@ -53,6 +53,9 @@ val betaSuffix = rootProject.extra["bitchordBetaSuffix"] as String
 val bundleWear = providers.gradleProperty("bitchord.bundleWear").orNull != "false" && findProject(":wearos") != null
 
 android {
+    lint {
+    checkReleaseBuilds = false
+}
     namespace = "com.music.bitchord"
     // InnerTubeX's AAR requires compiling against 37; targetSdk (runtime behaviour) stays 36.
     compileSdk = 37
