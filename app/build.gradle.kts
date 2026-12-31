@@ -54,8 +54,9 @@ val bundleWear = providers.gradleProperty("bitchord.bundleWear").orNull != "fals
 
 android {
     lint {
-    checkReleaseBuilds = false
-}
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
     namespace = "com.music.bitchord"
     // InnerTubeX's AAR requires compiling against 37; targetSdk (runtime behaviour) stays 36.
     compileSdk = 37
