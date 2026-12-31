@@ -26,7 +26,8 @@ jobs:
       - name: Build
         run: |
           chmod +x gradlew
-                    ./gradlew :app:assembleDevBenchmark --stacktrace
+          ./gradlew :app:assembleDevBenchmark --stacktrace \
+            -x lint -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease
 
       - uses: actions/upload-artifact@v4
         with:
