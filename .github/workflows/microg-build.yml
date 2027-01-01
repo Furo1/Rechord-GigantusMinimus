@@ -31,5 +31,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: rechord-microg
-          path: app/build/outputs/apk/dev/benchmark/*universal*.apk
+          path: app/build/outputs/apk/dev/benchmark/*.apk
           if-no-files-found: error
