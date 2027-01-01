@@ -1,20 +1,24 @@
 diff --git a/app/src/main/java/com/music/bitchord/auth/MicroGButton.kt b/app/src/main/java/com/music/bitchord/auth/MicroGButton.kt
 new file mode 100644
-index 0000000..9f0fe87
+index 0000000..ee02666
 --- /dev/null
 +++ b/app/src/main/java/com/music/bitchord/auth/MicroGButton.kt
-@@ -0,0 +1,56 @@
+@@ -0,0 +1,74 @@
 +package com.music.bitchord.auth
 +
 +import android.accounts.AccountManager
 +import android.app.Activity
 +import android.content.ContextWrapper
-+import android.widget.Toast
 +import androidx.activity.compose.rememberLauncherForActivityResult
 +import androidx.activity.result.contract.ActivityResultContracts
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.text.selection.SelectionContainer
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.material3.AlertDialog
 +import androidx.compose.material3.Text
 +import androidx.compose.material3.TextButton
 +import androidx.compose.runtime.*
++import androidx.compose.ui.Modifier
 +import androidx.compose.ui.platform.LocalContext
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.launch
@@ -27,8 +31,22 @@ index 0000000..9f0fe87
 +        .firstOrNull() ?: return
 +    val scope = rememberCoroutineScope()
 +    var busy by remember { mutableStateOf(false) }
-+    fun fail(message: String?) =
-+        Toast.makeText(activity, "microG sign-in failed: $message", Toast.LENGTH_LONG).show()
++    var failure by remember { mutableStateOf<String?>(null) }
++    fun fail(message: String?) {
++        failure = message ?: "Unknown error"
++    }
++    failure?.let { report ->
++        AlertDialog(
++            onDismissRequest = { failure = null },
++            title = { Text("microG sign-in failed") },
++            text = {
++                SelectionContainer {
++                    Text(report, Modifier.verticalScroll(rememberScrollState()))
++                }
++            },
++            confirmButton = { TextButton(onClick = { failure = null }) { Text("Close") } },
++        )
++    }
 +
 +    val picker = rememberLauncherForActivityResult(
 +        ActivityResultContracts.StartActivityForResult(),
@@ -62,10 +80,10 @@ index 0000000..9f0fe87
 +}
 diff --git a/app/src/main/java/com/music/bitchord/auth/MicroGSignIn.kt b/app/src/main/java/com/music/bitchord/auth/MicroGSignIn.kt
 new file mode 100644
-index 0000000..39e972d
+index 0000000..08185af
 --- /dev/null
 +++ b/app/src/main/java/com/music/bitchord/auth/MicroGSignIn.kt
-@@ -0,0 +1,94 @@
+@@ -0,0 +1,134 @@
 +package com.music.bitchord.auth
 +
 +import android.accounts.Account
@@ -73,6 +91,7 @@ index 0000000..39e972d
 +import android.app.Activity
 +import android.content.Intent
 +import java.net.URLEncoder
++import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.withContext
 +import okhttp3.Cookie
@@ -100,26 +119,62 @@ index 0000000..39e972d
 +
 +    suspend fun signIn(activity: Activity, name: String, type: String): CapturedSession =
 +        withContext(Dispatchers.IO) {
-+            val scope = "weblogin:service=youtube&continue=" + URLEncoder.encode(MUSIC, "UTF-8")
-+            // Passing the activity lets microG show its consent screen.
-+            val url = AccountManager.get(activity)
-+                .getAuthToken(Account(name, type), scope, null, activity, null, null)
-+                .result.getString(AccountManager.KEY_AUTHTOKEN)
-+            check(url != null && url.startsWith("https://")) {
-+                "microG did not return a web login URL"
++            val target = URLEncoder.encode(MUSIC, "UTF-8")
++            val failures = mutableListOf<String>()
++            for (form in listOf("continue=", "service=youtube&continue=")) {
++                try {
++                    val manager = AccountManager.get(activity)
++                    val url = manager
++                        .getAuthToken(Account(name, type), "weblogin:$form$target", null, activity, null, null)
++                        .result.getString(AccountManager.KEY_AUTHTOKEN)
++                    // The link works once, so Android must not hand out a cached copy.
++                    if (url != null) manager.invalidateAuthToken(type, url)
++                    check(url != null && url.startsWith("https://")) { "microG returned no web link" }
++                    return@withContext exchange(url)
++                } catch (e: CancellationException) {
++                    throw e
++                } catch (e: Exception) {
++                    failures += "[$form] ${e.javaClass.simpleName}: " +
++                        (e.message ?: "").replace(Regex("\\?\\S*(auth|token)=\\S*", RegexOption.IGNORE_CASE), "?…")
++                }
 +            }
-+            exchange(url)
++            error(failures.joinToString("\n\n"))
 +        }
++
++    // Google sometimes moves on with a page instead of an HTTP redirect.
++    private val PAGE_REDIRECT = Regex(
++        """(?:http-equiv=["']refresh["'][^>]*url=|location\.replace\(["']|location(?:\.href)?\s*=\s*["'])([^"'>]+)""",
++        RegexOption.IGNORE_CASE,
++    )
 +
 +    private fun exchange(loginUrl: String): CapturedSession {
 +        val jar = MemoryJar()
-+        val client = OkHttpClient.Builder().cookieJar(jar).build()
-+        fun get(url: String): String {
++        // Host and path only: query strings carry secrets.
++        val trail = mutableListOf<String>()
++        val client = OkHttpClient.Builder()
++            .cookieJar(jar)
++            .addNetworkInterceptor { chain ->
++                chain.proceed(chain.request()).also {
++                    trail += "${it.code} ${it.request.url.host}${it.request.url.encodedPath}"
++                }
++            }
++            .build()
++        fun get(url: HttpUrl): Pair<HttpUrl, String> {
 +            val request = Request.Builder().url(url).header("User-Agent", UA).build()
-+            return client.newCall(request).execute().use { it.body.string() }
++            return client.newCall(request).execute().use { it.request.url to it.body.string() }
 +        }
-+        get(loginUrl)
-+        val html = get(MUSIC)
++        var page = get(loginUrl.toHttpUrl())
++        repeat(5) {
++            if (page.first.host == "music.youtube.com") return@repeat
++            val next = PAGE_REDIRECT.find(page.second)?.groupValues?.get(1)
++                ?.replace("&amp;", "&")?.replace("\\x3d", "=")?.replace("\\x26", "&")
++                ?.replace("\\/", "/")
++                ?.let { page.first.resolve(it) }
++                ?.takeIf { it.isHttps }
++                ?: return@repeat
++            page = get(next)
++        }
++        val html = get(MUSIC.toHttpUrl()).second
 +
 +        val cookie = jar.loadForRequest(MUSIC.toHttpUrl())
 +            .joinToString("; ") { "${it.name}=${it.value}" }
@@ -128,7 +183,10 @@ index 0000000..39e972d
 +                ?.replace("\\u003d", "=")?.takeIf { it != "null" }
 +
 +        check(AuthStore.hasApiSid(cookie) && value("LOGGED_IN") == "true") {
-+            "Google did not create a signed-in session"
++            "Google did not create a signed-in session\n" +
++                "Cookies: " + jar.loadForRequest(MUSIC.toHttpUrl()).joinToString { it.name } +
++                "\nLOGGED_IN: " + value("LOGGED_IN") +
++                "\nSteps:\n" + trail.joinToString("\n")
 +        }
 +        val pageId = value("DELEGATED_SESSION_ID")
 +        return CapturedSession(
@@ -160,6 +218,74 @@ index 0000000..39e972d
 +            cookies.filter { it.matches(url) && it.expiresAt > System.currentTimeMillis() }
 +    }
 +}
+diff --git a/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt b/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
+index da14c32..5bba6cf 100644
+--- a/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
++++ b/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
+@@ -1410,6 +1410,11 @@ object AppSettings {
+      */
+     fun init(context: Context, authStore: AuthStore) {
+         prefs = context.getSharedPreferences("bitchord_settings", Context.MODE_PRIVATE)
++        // Lighter defaults for 2 GB players. A choice already saved still wins.
++        val memory = android.app.ActivityManager.MemoryInfo()
++        (context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager)
++            .getMemoryInfo(memory)
++        val lowSpec = memory.totalMem < 3L * 1024 * 1024 * 1024
+         this.authStore = authStore
+         if (prefs.all.isEmpty()) {
+             val isCarMode = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) ==
+@@ -1521,7 +1526,8 @@ object AppSettings {
+         sleepTimerFadeOut.value = prefs.getBoolean(KEY_SLEEP_TIMER_FADE_OUT, true)
+         automixPerformanceMode.value = runCatching {
+             AutomixPerformanceMode.valueOf(
+-                prefs.getString(KEY_AUTOMIX_PERFORMANCE_MODE, null) ?: AutomixPerformanceMode.BALANCED.name,
++                prefs.getString(KEY_AUTOMIX_PERFORMANCE_MODE, null)
++                    ?: (if (lowSpec) AutomixPerformanceMode.EFFICIENT else AutomixPerformanceMode.BALANCED).name,
+             )
+         }.getOrDefault(AutomixPerformanceMode.BALANCED)
+         automixStylePreset.value = runCatching {
+@@ -1660,7 +1666,7 @@ object AppSettings {
+         showNerdStats.value = prefs.getBoolean(KEY_NERD_STATS, false)
+         showBestPart.value = prefs.getBoolean(KEY_BEST_PART, false)
+         showListenTogetherButton.value = prefs.getBoolean(KEY_LISTEN_TOGETHER_BUTTON, false)
+-        reduceAnimation.value = prefs.getBoolean(KEY_REDUCE_ANIMATION, false)
++        reduceAnimation.value = prefs.getBoolean(KEY_REDUCE_ANIMATION, lowSpec)
+         keepScreenOn.value = runCatching {
+             KeepScreenOnMode.valueOf(prefs.getString(KEY_KEEP_SCREEN_ON, null) ?: KeepScreenOnMode.OFF.name)
+         }.getOrDefault(KeepScreenOnMode.OFF)
+@@ -1677,7 +1683,7 @@ object AppSettings {
+         hideSpeakerVolumeBar.value = prefs.getBoolean(KEY_HIDE_SPEAKER_VOLUME_BAR, false)
+         posterVisualizer.value = prefs.getBoolean(KEY_POSTER_VISUALIZER, false)
+         posterInteractiveLyrics.value = prefs.getBoolean(KEY_POSTER_INTERACTIVE_LYRICS, true)
+-        posterAnimatedArtwork.value = prefs.getBoolean(KEY_POSTER_ANIMATED_ARTWORK, true)
++        posterAnimatedArtwork.value = prefs.getBoolean(KEY_POSTER_ANIMATED_ARTWORK, !lowSpec)
+         vinylLandscapeFullDisc.value = prefs.getBoolean(KEY_VINYL_LANDSCAPE_FULL_DISC, false)
+         tapeDeckWholeReels.value = prefs.getBoolean(KEY_TAPE_DECK_WHOLE_REELS, true)
+         tapeDeckReelsLevel.value = prefs.getBoolean(KEY_TAPE_DECK_REELS_LEVEL, false)
+@@ -1725,12 +1731,12 @@ object AppSettings {
+         VideoThumbnails.square = squareVideoThumbnails.value
+         videoSquareAspect.value = prefs.getBoolean(KEY_VIDEO_SQUARE_ASPECT, false)
+         smartVersionAlignment.value = prefs.getBoolean(KEY_SMART_VERSION_ALIGNMENT, true)
+-        reduceDynamicBlur.value = prefs.getBoolean(KEY_REDUCE_BLUR, false)
++        reduceDynamicBlur.value = prefs.getBoolean(KEY_REDUCE_BLUR, lowSpec)
+         disableBlendEffects.value = prefs.getBoolean(KEY_DISABLE_BLEND_EFFECTS, false)
+         liquidGlass.value = prefs.getBoolean(KEY_LIQUID_GLASS, false)
+         glassPerformance.value = prefs.getBoolean(KEY_GLASS_PERFORMANCE, false)
+         progressiveBlur.value = prefs.getBoolean(KEY_PROGRESSIVE_BLUR, false)
+-        lyricsBlur.value = prefs.getBoolean(KEY_LYRICS_BLUR, true)
++        lyricsBlur.value = prefs.getBoolean(KEY_LYRICS_BLUR, !lowSpec)
+         lyricsOffsetMs.value = prefs.getInt(KEY_LYRICS_OFFSET_MS, 0)
+             .coerceIn(MIN_LYRICS_OFFSET_MS, MAX_LYRICS_OFFSET_MS)
+         translationLanguage.value = prefs.getString(KEY_TRANSLATION_LANGUAGE, "").orEmpty()
+@@ -1741,7 +1747,7 @@ object AppSettings {
+             reduceAnimation.value = false
+             reduceDynamicBlur.value = false
+         }
+-        animatedCanvas.value = prefs.getBoolean(KEY_ANIMATED_CANVAS, true)
++        animatedCanvas.value = prefs.getBoolean(KEY_ANIMATED_CANVAS, !lowSpec)
+         canvasOverCellular.value = prefs.getBoolean(KEY_CANVAS_OVER_CELLULAR, false)
+         disableSpotifyCanvas.value = prefs.getBoolean(KEY_DISABLE_SPOTIFY_CANVAS, false)
+         spotifyCanvasAutoHide.value = prefs.getBoolean(KEY_SPOTIFY_CANVAS_AUTO_HIDE, true)
 diff --git a/app/src/main/java/com/music/bitchord/ui/app/AppOverlaysHost.kt b/app/src/main/java/com/music/bitchord/ui/app/AppOverlaysHost.kt
 index 26fd8bb..fff6604 100644
 --- a/app/src/main/java/com/music/bitchord/ui/app/AppOverlaysHost.kt
