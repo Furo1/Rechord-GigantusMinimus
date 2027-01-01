@@ -1,8 +1,23 @@
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index ee8ec275..26374370 100644
+index ee8ec275..44e516e4 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
-@@ -246,6 +246,8 @@ android {
+@@ -139,7 +139,7 @@ android {
+         create("dev") {
+             dimension = "env"
+             applicationId = "com.rechord.preview"
+-            resValue("string", "app_name", "ReChord Preview")
++            resValue("string", "app_name", "GigantusMinimus")
+         }
+         create("prod") {
+             dimension = "env"
+@@ -242,10 +242,14 @@ android {
+     }
+     packaging {
+         jniLibs {
++            // Compressed in the APK: a much smaller file, unpacked at install.
++            useLegacyPackaging = true
+             // CMake and FFmpeg only ship armeabi-v7a, arm64-v8a, and x86_64.
              // Excluding third-party 32-bit x86 libs keeps the universal APK
              // free of incomplete x86 binaries and ~38 MB smaller to install.
              excludes += "lib/x86/**"
@@ -11,7 +26,7 @@ index ee8ec275..26374370 100644
          }
          resources {
              // SMBJ's BouncyCastle and jspecify both ship this descriptor.
-@@ -406,6 +408,7 @@ val usbdacAar: File = run {
+@@ -406,6 +410,7 @@ val usbdacAar: File = run {
  dependencies {
      implementation(project(":shared"))
      implementation(project(":sharedUi"))
@@ -19,7 +34,7 @@ index ee8ec275..26374370 100644
      // Direct USB DAC core (Rust usbdac-core + Kotlin SDK; GPL-3.0-only).
      implementation(files(usbdacAar))
  
-@@ -552,7 +555,7 @@ dependencies {
+@@ -552,7 +557,7 @@ dependencies {
      // The full android artifact, not onnxruntime-mobile: mobile only loads .ort
      // files, which would put an offline conversion step between the model and
      // the app for a saving that does not matter in a self-distributed APK.
@@ -50,6 +65,19 @@ index c5bfaa8e..87aad1f8 100644
 +# GeckoView bundles SnakeYAML, which names desktop Java classes.
 +-dontwarn java.beans.**
 +-dontwarn javax.script.**
+diff --git a/app/src/dev/AndroidManifest.xml b/app/src/dev/AndroidManifest.xml
+index 039dca4e..8a0f29ad 100644
+--- a/app/src/dev/AndroidManifest.xml
++++ b/app/src/dev/AndroidManifest.xml
+@@ -3,7 +3,7 @@
+     xmlns:tools="http://schemas.android.com/tools">
+ 
+     <application
+-        android:label="ReChord Preview"
++        android:label="GigantusMinimus"
+         android:usesCleartextTraffic="true"
+         tools:replace="android:label,android:usesCleartextTraffic" />
+ </manifest>
 diff --git a/app/src/main/assets/gecko-login/background.js b/app/src/main/assets/gecko-login/background.js
 new file mode 100644
 index 00000000..910a497f
@@ -290,7 +318,7 @@ index 00000000..c4a9c59c
 +    )
 +}
 diff --git a/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt b/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
-index 49b664a2..de661f89 100644
+index 49b664a2..0ef9bd33 100644
 --- a/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
 +++ b/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
 @@ -1518,7 +1518,7 @@ object AppSettings {
@@ -302,6 +330,24 @@ index 49b664a2..de661f89 100644
          _autoMixArtwork.value = AutoMixArtworkPreferences(
              artTransition = prefs.getBoolean(KEY_AUTOMIX_ART_TRANSITION, false),
              miniPlayerTransition = prefs.getBoolean(KEY_AUTOMIX_MINI_ART_TRANSITION, false),
+@@ -1732,7 +1732,7 @@ object AppSettings {
+         videoSquareAspect.value = prefs.getBoolean(KEY_VIDEO_SQUARE_ASPECT, false)
+         smartVersionAlignment.value = prefs.getBoolean(KEY_SMART_VERSION_ALIGNMENT, true)
+         reduceDynamicBlur.value = prefs.getBoolean(KEY_REDUCE_BLUR, lowSpec)
+-        disableBlendEffects.value = prefs.getBoolean(KEY_DISABLE_BLEND_EFFECTS, false)
++        disableBlendEffects.value = prefs.getBoolean(KEY_DISABLE_BLEND_EFFECTS, lowSpec)
+         liquidGlass.value = prefs.getBoolean(KEY_LIQUID_GLASS, false)
+         glassPerformance.value = prefs.getBoolean(KEY_GLASS_PERFORMANCE, false)
+         progressiveBlur.value = prefs.getBoolean(KEY_PROGRESSIVE_BLUR, false)
+@@ -1800,7 +1800,7 @@ object AppSettings {
+         )
+         val savedLyricsStyle = prefs.getString(KEY_LYRICS_STYLE, null)
+         lyricsStyle.value = LyricsStyle.entries.firstOrNull { it.name == savedLyricsStyle && it != LyricsStyle.DEFAULT }
+-            ?: LyricsStyle.MOTION
++            ?: if (lowSpec) LyricsStyle.PLAIN else LyricsStyle.MOTION
+         playerTheme.value = runCatching {
+             PlayerTheme.valueOf(prefs.getString(KEY_PLAYER_THEME, null).orEmpty())
+         }.getOrElse {
 @@ -2171,17 +2171,8 @@ object AppSettings {
          return ((bounded + 50) / 100) * 100
      }
