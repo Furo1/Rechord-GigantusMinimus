@@ -1,0 +1,1097 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index ee8ec275..44e516e4 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -139,7 +139,7 @@ android {
+         create("dev") {
+             dimension = "env"
+             applicationId = "com.rechord.preview"
+-            resValue("string", "app_name", "ReChord Preview")
++            resValue("string", "app_name", "GigantusMinimus")
+         }
+         create("prod") {
+             dimension = "env"
+@@ -242,10 +242,14 @@ android {
+     }
+     packaging {
+         jniLibs {
++            // Compressed in the APK: a much smaller file, unpacked at install.
++            useLegacyPackaging = true
+             // CMake and FFmpeg only ship armeabi-v7a, arm64-v8a, and x86_64.
+             // Excluding third-party 32-bit x86 libs keeps the universal APK
+             // free of incomplete x86 binaries and ~38 MB smaller to install.
+             excludes += "lib/x86/**"
++            // Phones and players are ARM; Gecko for x86_64 would only add weight.
++            excludes += "lib/x86_64/**"
+         }
+         resources {
+             // SMBJ's BouncyCastle and jspecify both ship this descriptor.
+@@ -406,6 +410,7 @@ val usbdacAar: File = run {
+ dependencies {
+     implementation(project(":shared"))
+     implementation(project(":sharedUi"))
++    implementation("org.mozilla.geckoview:geckoview:150.0.20260511200624")
+     // Direct USB DAC core (Rust usbdac-core + Kotlin SDK; GPL-3.0-only).
+     implementation(files(usbdacAar))
+ 
+@@ -552,7 +557,7 @@ dependencies {
+     // The full android artifact, not onnxruntime-mobile: mobile only loads .ort
+     // files, which would put an offline conversion step between the model and
+     // the app for a saving that does not matter in a self-distributed APK.
+-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.0")
++    // Automix is removed, so its ONNX runtime is not packaged.
+ 
+     // ---- Casting: Google Cast sender + the route discovery it sits on ----
+     // The framework and the router only. media3-cast is left out on purpose:
+diff --git a/app/proguard-rules.pro b/app/proguard-rules.pro
+index c5bfaa8e..87aad1f8 100644
+--- a/app/proguard-rules.pro
++++ b/app/proguard-rules.pro
+@@ -42,7 +42,8 @@
+ # ---- Native and crypto --------------------------------------------------------
+ # ONNX Runtime and QuickJS are called from JNI, which R8 cannot see. SMBJ picks
+ # its authenticators and event bus handlers reflectively.
+--keep class ai.onnxruntime.** { *; }
++# Automix is removed; nothing loads ONNX Runtime.
++-dontwarn ai.onnxruntime.**
+ -keep class com.hierynomus.** { *; }
+ -keep class net.engio.mbassy.** { *; }
+ # BouncyCastle needs no keep rule: SMBJ (BCSecurityProvider), libadb (pairing's
+@@ -96,3 +97,7 @@
+ -dontwarn org.conscrypt.**
+ -dontwarn com.android.org.conscrypt.**
+ -dontwarn io.github.muntashirakon.adb.**
++
++# GeckoView bundles SnakeYAML, which names desktop Java classes.
++-dontwarn java.beans.**
++-dontwarn javax.script.**
+diff --git a/app/src/dev/AndroidManifest.xml b/app/src/dev/AndroidManifest.xml
+index 039dca4e..8a0f29ad 100644
+--- a/app/src/dev/AndroidManifest.xml
++++ b/app/src/dev/AndroidManifest.xml
+@@ -3,7 +3,7 @@
+     xmlns:tools="http://schemas.android.com/tools">
+ 
+     <application
+-        android:label="ReChord Preview"
++        android:label="GigantusMinimus"
+         android:usesCleartextTraffic="true"
+         tools:replace="android:label,android:usesCleartextTraffic" />
+ </manifest>
+diff --git a/app/src/main/assets/gecko-login/background.js b/app/src/main/assets/gecko-login/background.js
+new file mode 100644
+index 00000000..910a497f
+--- /dev/null
++++ b/app/src/main/assets/gecko-login/background.js
+@@ -0,0 +1,14 @@
++// Hands YouTube Music's cookies to the app once a sign-in has created them.
++async function check() {
++  try {
++    const cookies = await browser.cookies.getAll({ url: "https://music.youtube.com/" });
++    if (cookies.some(c => c.name === "SAPISID" || c.name === "__Secure-3PAPISID")) {
++      const cookie = cookies.map(c => `${c.name}=${c.value}`).join("; ");
++      await browser.runtime.sendNativeMessage("browser", { cookie });
++    }
++  } catch (e) {
++    // The app is not listening yet; try again.
++  }
++  setTimeout(check, 1500);
++}
++check();
+diff --git a/app/src/main/assets/gecko-login/manifest.json b/app/src/main/assets/gecko-login/manifest.json
+new file mode 100644
+index 00000000..47f0686e
+--- /dev/null
++++ b/app/src/main/assets/gecko-login/manifest.json
+@@ -0,0 +1,8 @@
++{
++  "manifest_version": 2,
++  "name": "Re-Rechord sign-in",
++  "version": "1.0",
++  "browser_specific_settings": { "gecko": { "id": "login@rerechord" } },
++  "permissions": ["cookies", "nativeMessaging", "geckoViewAddons", "*://*.youtube.com/*"],
++  "background": { "scripts": ["background.js"] }
++}
+diff --git a/app/src/main/assets/gecko-potoken/background.js b/app/src/main/assets/gecko-potoken/background.js
+new file mode 100644
+index 00000000..13a7b292
+--- /dev/null
++++ b/app/src/main/assets/gecko-potoken/background.js
+@@ -0,0 +1,32 @@
++// Runs BotGuard for the app. Values arrive as the JavaScript literals the app already builds.
++const value = text => eval("(" + text + ")");
++let signal;
++
++const ops = {
++  async run(data) {
++    const result = await runBotGuard(value(data));
++    signal = result.webPoSignalOutput;
++    return result.botguardResponse;
++  },
++  async minter(data) {
++    await createPoTokenMinter(signal, value(data));
++    return "ok";
++  },
++  async mint(data) {
++    return (await obtainPoToken(value(data))).join(",");
++  },
++};
++
++function connect() {
++  const port = browser.runtime.connectNative("browser");
++  port.onMessage.addListener(async ({ id, op, data }) => {
++    try {
++      port.postMessage({ id, result: await ops[op](data) });
++    } catch (e) {
++      port.postMessage({ id, error: String(e) });
++    }
++  });
++  // The app may not be listening yet.
++  port.onDisconnect.addListener(() => setTimeout(connect, 500));
++}
++connect();
+diff --git a/app/src/main/assets/gecko-potoken/botguard.js b/app/src/main/assets/gecko-potoken/botguard.js
+new file mode 100644
+index 00000000..8b4fd6f4
+--- /dev/null
++++ b/app/src/main/assets/gecko-potoken/botguard.js
+@@ -0,0 +1,212 @@
++
++    /**
++     * BotGuard client for generating poTokens.
++     * Updated to fix JavaScript 'this' binding issues and match BgUtils v3.2.0 patterns.
++     */
++
++    // Global state for BotGuard
++    var bgVmFunctions = null;
++    var bgVm = null;
++    var bgProgram = null;
++    var poTokenMinter = null;  // Minter callback - created ONCE during init, reused for all tokens
++
++    function loadBotGuard(challengeData) {
++      bgVm = window[challengeData.globalName];
++      bgProgram = challengeData.program;
++      bgVmFunctions = null;
++
++      if (!bgVm)
++        throw new Error('[BotGuardClient]: VM not found in the global object');
++
++      if (!bgVm.a)
++        throw new Error('[BotGuardClient]: Could not load program');
++
++      // Use explicit variable capture instead of 'this' to avoid binding issues
++      var vmFunctionsCallback = function (
++        asyncSnapshotFunction,
++        shutdownFunction,
++        passEventFunction,
++        checkCameraFunction
++      ) {
++        bgVmFunctions = {
++          asyncSnapshotFunction: asyncSnapshotFunction,
++          shutdownFunction: shutdownFunction,
++          passEventFunction: passEventFunction,
++          checkCameraFunction: checkCameraFunction
++        };
++      };
++
++      // Execute the BotGuard program
++      try {
++        bgVm.a(bgProgram, vmFunctionsCallback, true, undefined, function () {/** no-op */ }, [ [], [] ]);
++      } catch (e) {
++        throw new Error('[BotGuardClient]: Failed to execute program: ' + e.message);
++      }
++
++      // Wait for vmFunctions to be populated (async callback)
++      return new Promise(function (resolve, reject) {
++        var attempts = 0;
++        var maxAttempts = 10000; // 10 seconds at 1ms intervals
++        var checkInterval = setInterval(function () {
++          if (bgVmFunctions && bgVmFunctions.asyncSnapshotFunction) {
++            clearInterval(checkInterval);
++            resolve({
++              vmFunctions: bgVmFunctions,
++              vm: bgVm,
++              program: bgProgram
++            });
++          } else if (attempts >= maxAttempts) {
++            clearInterval(checkInterval);
++            reject(new Error('[BotGuardClient]: Timeout waiting for asyncSnapshotFunction'));
++          }
++          attempts++;
++        }, 1);
++      });
++    }
++
++    /**
++     * Takes a snapshot asynchronously using the loaded BotGuard.
++     */
++    function snapshot(botguard, args) {
++      return new Promise(function (resolve, reject) {
++        if (!botguard.vmFunctions || !botguard.vmFunctions.asyncSnapshotFunction) {
++          return reject(new Error('[BotGuardClient]: Async snapshot function not found'));
++        }
++
++        try {
++          botguard.vmFunctions.asyncSnapshotFunction(
++            function (response) { resolve(response); },
++            [
++              args.contentBinding,
++              args.signedTimestamp,
++              args.webPoSignalOutput,
++              args.skipPrivacyBuffer
++            ]
++          );
++        } catch (e) {
++          reject(new Error('[BotGuardClient]: Snapshot failed: ' + e.message));
++        }
++      });
++    }
++
++    function runBotGuard(challengeData) {
++      var interpreterJavascript = challengeData.interpreterJavascript.privateDoNotAccessOrElseSafeScriptWrappedValue;
++
++      if (interpreterJavascript) {
++        new Function(interpreterJavascript)();
++      } else {
++        throw new Error('[BotGuardClient]: Could not load VM - no interpreter JavaScript');
++      }
++
++      var webPoSignalOutput = [];
++
++      return loadBotGuard({
++        globalName: challengeData.globalName,
++        program: challengeData.program
++      }).then(function (botguard) {
++        return snapshot(botguard, { webPoSignalOutput: webPoSignalOutput });
++      }).then(function (botguardResponse) {
++        return { webPoSignalOutput: webPoSignalOutput, botguardResponse: botguardResponse };
++      });
++    }
++
++    /**
++     * Creates the poToken minter callback. MUST be called exactly ONCE during initialization,
++     * right after runBotGuard completes. The minter is stored globally and reused for all tokens.
++     * NOTE: getMinter() may return a Promise, so this function is async.
++     * @param webPoSignalOutput - Array from BotGuard containing the minter factory function
++     * @param integrityToken - The integrity token (as bytes/Uint8Array)
++     * @returns Promise that resolves when minter is ready
++     */
++    async function createPoTokenMinter(webPoSignalOutput, integrityToken) {
++      console.log('[createPoTokenMinter] ENTER - webPoSignalOutput type: ' + typeof webPoSignalOutput + ', length: ' + (webPoSignalOutput ? webPoSignalOutput.length : 'null'));
++      console.log('[createPoTokenMinter] integrityToken type: ' + typeof integrityToken + ', is array: ' + Array.isArray(integrityToken));
++
++      // Get the minter factory function from webPoSignalOutput
++      var getMinter = webPoSignalOutput[0];
++      console.log('[createPoTokenMinter] getMinter type: ' + typeof getMinter);
++
++      if (!getMinter) {
++        throw new Error('PMD:Undefined - webPoSignalOutput[0] is not defined');
++      }
++
++      if (typeof getMinter !== 'function') {
++        throw new Error('PMD:NotFunction - webPoSignalOutput[0] is not a function, got: ' + typeof getMinter);
++      }
++
++      // Create the mint callback by passing the integrity token - THIS MUST ONLY HAPPEN ONCE!
++      // NOTE: getMinter() may return a Promise, so we await it
++      console.log('[createPoTokenMinter] Calling getMinter(integrityToken)...');
++      var mintCallback;
++      try {
++        var minterResult = getMinter(integrityToken);
++        console.log('[createPoTokenMinter] getMinter returned type: ' + typeof minterResult + ', isPromise: ' + (minterResult && typeof minterResult.then === 'function'));
++        // Handle both sync and async getMinter
++        if (minterResult && typeof minterResult.then === 'function') {
++          console.log('[createPoTokenMinter] getMinter returned a Promise, awaiting...');
++          mintCallback = await minterResult;
++          console.log('[createPoTokenMinter] Promise resolved, mintCallback type: ' + typeof mintCallback);
++        } else {
++          mintCallback = minterResult;
++        }
++      } catch (e) {
++        console.log('[createPoTokenMinter] getMinter EXCEPTION: ' + e.message);
++        throw new Error('GMC:Failed - getMinter() threw: ' + e.message);
++      }
++
++      if (!mintCallback) {
++        throw new Error('APF:Undefined - mintCallback is undefined');
++      }
++
++      if (typeof mintCallback !== 'function') {
++        throw new Error('APF:NotFunction - mintCallback is not a function, got: ' + typeof mintCallback);
++      }
++
++      // Store the minter globally for reuse
++      poTokenMinter = mintCallback;
++      console.log('[createPoTokenMinter] SUCCESS - Minter created and stored globally (type: ' + typeof mintCallback + ')');
++    }
++
++    /**
++     * Mints a poToken using the pre-created minter callback.
++     * The minter MUST have been created during initialization via createPoTokenMinter().
++     * NOTE: mintCallback() may return a Promise, so this function is async.
++     * @param identifier - The identifier to bind the token to (as Uint8Array)
++     * @returns Promise<Uint8Array> containing the poToken
++     */
++    async function obtainPoToken(identifier) {
++      if (!poTokenMinter) {
++        throw new Error('MNT:NotInit - poTokenMinter was not initialized. Call createPoTokenMinter first.');
++      }
++
++      // Mint the token with the identifier
++      // NOTE: mintCallback() may return a Promise, so we await it
++      var result;
++      try {
++        var mintResult = poTokenMinter(identifier);
++        // Handle both sync and async mintCallback
++        if (mintResult && typeof mintResult.then === 'function') {
++          console.log('[obtainPoToken] mintCallback returned a Promise, awaiting...');
++          result = await mintResult;
++        } else {
++          result = mintResult;
++        }
++      } catch (e) {
++        throw new Error('MNT:Failed - mintCallback() threw: ' + e.message);
++      }
++
++      if (!result) {
++        throw new Error('YNJ:Undefined - mint result is undefined');
++      }
++
++      if (!(result instanceof Uint8Array)) {
++        throw new Error('ODM:Invalid - result is not Uint8Array, got: ' + Object.prototype.toString.call(result));
++      }
++
++      // Validate token size (expected 110-128 bytes per BgUtils documentation)
++      if (result.length < 100 || result.length > 140) {
++        console.warn('[obtainPoToken] Token size ' + result.length + ' bytes may be outside expected range (110-128)');
++      }
++
++      return result;
++    }
+diff --git a/app/src/main/assets/gecko-potoken/manifest.json b/app/src/main/assets/gecko-potoken/manifest.json
+new file mode 100644
+index 00000000..6820f271
+--- /dev/null
++++ b/app/src/main/assets/gecko-potoken/manifest.json
+@@ -0,0 +1,9 @@
++{
++  "manifest_version": 2,
++  "name": "Re-Rechord playback token",
++  "version": "1.0",
++  "browser_specific_settings": { "gecko": { "id": "potoken@rerechord" } },
++  "permissions": ["nativeMessaging", "geckoViewAddons"],
++  "content_security_policy": "script-src 'self' 'unsafe-eval'; object-src 'self'",
++  "background": { "scripts": ["botguard.js", "background.js"] }
++}
+diff --git a/app/src/main/java/com/music/bitchord/BitChordApplication.kt b/app/src/main/java/com/music/bitchord/BitChordApplication.kt
+index 055a9aee..70eb9419 100644
+--- a/app/src/main/java/com/music/bitchord/BitChordApplication.kt
++++ b/app/src/main/java/com/music/bitchord/BitChordApplication.kt
+@@ -61,6 +61,12 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
+         if (!BuildConfig.DEBUG) System.setProperty("slf4j.internal.verbosity", "ERROR")
+     }
+ 
++    private val isGeckoProcess: Boolean by lazy {
++        val name = java.io.File("/proc/self/cmdline").readText().trim('\u0000')
++        Regex(":(tab|isolatedTab|gpu|rdd|utility|socket|gmplugin|media|crash|zygote|ipdl)")
++            .containsMatchIn(name)
++    }
++
+     /** Asked for on first use rather than at launch; see [PlaylistSync.init]. */
+     override val workManagerConfiguration: Configuration
+         get() = Configuration.Builder().build()
+@@ -69,6 +75,8 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
+     @kotlin.OptIn(ExperimentalComposeUiApi::class)
+     override fun onCreate() {
+         super.onCreate()
++        // Gecko's helper processes must not run the app's startup.
++        if (isGeckoProcess) return
+         com.music.bitchord.playback.ArtworkContentProvider.init(this)
+         com.music.bitchord.data.AppDiagnostics.install(this)
+         // Begin preference parsing before the first dependent read, as in Auris.
+@@ -294,6 +302,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
+     @Suppress("DEPRECATION")
+     override fun onTrimMemory(level: Int) {
+         super.onTrimMemory(level)
++        if (isGeckoProcess) return
+         if (shouldTrimUiMemory(level)) {
+             val backgrounded = level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+             if (backgrounded) com.music.bitchord.data.LocalLibraryIndex.flushPendingPersistAsync(this)
+@@ -308,6 +317,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
+     @Suppress("DEPRECATION")
+     override fun onLowMemory() {
+         super.onLowMemory()
++        if (isGeckoProcess) return
+         com.music.bitchord.data.LocalLibraryIndex.flushPendingPersistAsync(this)
+         trimUiCaches(includeVisualSurfaces = true)
+     }
+diff --git a/app/src/main/java/com/music/bitchord/auth/GeckoSignIn.kt b/app/src/main/java/com/music/bitchord/auth/GeckoSignIn.kt
+new file mode 100644
+index 00000000..5bdc0a20
+--- /dev/null
++++ b/app/src/main/java/com/music/bitchord/auth/GeckoSignIn.kt
+@@ -0,0 +1,157 @@
++package com.music.bitchord.auth
++
++import android.content.Context
++import androidx.compose.foundation.layout.*
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.rounded.Close
++import androidx.compose.material3.*
++import androidx.compose.runtime.*
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.viewinterop.AndroidView
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
++import okhttp3.OkHttpClient
++import okhttp3.Request
++import org.json.JSONObject
++import org.mozilla.geckoview.GeckoResult
++import org.mozilla.geckoview.GeckoRuntime
++import org.mozilla.geckoview.GeckoSession
++import org.mozilla.geckoview.GeckoView
++import org.mozilla.geckoview.StorageController
++import org.mozilla.geckoview.WebExtension
++
++private const val MUSIC = "https://music.youtube.com/"
++private const val LOGIN =
++    "https://accounts.google.com/ServiceLogin?ltmpl=music&service=youtube" +
++        "&continue=https%3A%2F%2Fmusic.youtube.com%2F"
++
++/** Gecko allows one runtime per process. */
++internal object Gecko {
++    private var runtime: GeckoRuntime? = null
++    fun get(context: Context): GeckoRuntime =
++        runtime ?: GeckoRuntime.create(context.applicationContext).also { runtime = it }
++}
++
++/** Google sign-in in a bundled Firefox engine, independent of the system WebView. */
++@Composable
++fun GeckoSignIn(
++    onClose: () -> Unit,
++    onSession: (CapturedSession, (Boolean) -> Unit) -> Unit,
++) {
++    val context = LocalContext.current
++    val scope = rememberCoroutineScope()
++    var status by remember { mutableStateOf<String?>(null) }
++    val runtime = remember { Gecko.get(context) }
++    val session = remember { GeckoSession() }
++
++    DisposableEffect(session) {
++        var extension: WebExtension? = null
++        var closed = false
++        var busy = false
++        val delegate = object : WebExtension.MessageDelegate {
++            override fun onMessage(
++                nativeApp: String,
++                message: Any,
++                sender: WebExtension.MessageSender,
++            ): GeckoResult<Any>? {
++                val cookie = (message as? JSONObject)?.optString("cookie").orEmpty()
++                if (!busy && AuthStore.hasApiSid(cookie)) {
++                    busy = true
++                    scope.launch {
++                        try {
++                            val captured = withContext(Dispatchers.IO) { verify(cookie) }
++                            if (captured == null) {
++                                status = "Waiting for YouTube Music to confirm the sign-in"
++                                busy = false
++                            } else {
++                                onSession(captured) { accepted ->
++                                    if (!accepted) status = "The account was not accepted. Close and retry."
++                                }
++                            }
++                        } catch (e: CancellationException) {
++                            throw e
++                        } catch (e: Exception) {
++                            status = "Could not check the sign-in: ${e.javaClass.simpleName}"
++                            busy = false
++                        }
++                    }
++                }
++                return GeckoResult.fromValue<Any>("ok")
++            }
++        }
++        session.open(runtime)
++        runtime.webExtensionController
++            .ensureBuiltIn("resource://android/assets/gecko-login/", "login@rerechord")
++            .accept({ installed ->
++                if (!closed && installed != null) {
++                    extension = installed
++                    installed.setMessageDelegate(delegate, "browser")
++                    // Start clean, so a second account can be added.
++                    runtime.storageController.clearData(StorageController.ClearFlags.ALL)
++                        .accept({ if (!closed) session.loadUri(LOGIN) })
++                }
++            }, { error -> status = "Sign-in engine failed: ${error?.message}" })
++        onDispose {
++            closed = true
++            extension?.setMessageDelegate(null, "browser")
++            session.close()
++            // The app keeps its own copy of the session.
++            runtime.storageController.clearData(StorageController.ClearFlags.ALL)
++        }
++    }
++
++    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
++        Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
++            Row(verticalAlignment = Alignment.CenterVertically) {
++                IconButton(onClick = onClose) {
++                    Icon(Icons.Rounded.Close, contentDescription = "Close")
++                }
++                Text("Sign in to YouTube Music", style = MaterialTheme.typography.titleMedium)
++            }
++            status?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
++            AndroidView(
++                modifier = Modifier.weight(1f).fillMaxWidth(),
++                factory = {
++                    GeckoView(it).apply {
++                        setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW)
++                        setSession(session)
++                    }
++                },
++                onRelease = { it.releaseSession() },
++            )
++        }
++    }
++}
++
++private fun verify(cookie: String): CapturedSession? {
++    val request = Request.Builder()
++        .url(MUSIC)
++        .header("Cookie", cookie)
++        .header(
++            "User-Agent",
++            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
++                "(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
++        )
++        .build()
++    val html = OkHttpClient().newCall(request).execute().use { it.body.string() }
++    fun value(key: String): String? =
++        Regex("\"$key\"\\s*:\\s*\"?([^\",}]+)").find(html)?.groupValues?.get(1)
++            ?.replace("\\u003d", "=")?.takeIf { it != "null" }
++
++    if (value("LOGGED_IN") != "true") return null
++    val pageId = value("DELEGATED_SESSION_ID")
++    return CapturedSession(
++        cookie = cookie,
++        pageId = pageId,
++        dataSyncId = pageId ?: value("DATASYNC_ID")?.let(::normalizeDataSyncId),
++        authUser = value("SESSION_INDEX"),
++        visitorData = value("VISITOR_DATA"),
++        clientVersion = value("INNERTUBE_CLIENT_VERSION"),
++        loggedIn = true,
++    )
++}
+diff --git a/app/src/main/java/com/music/bitchord/data/innertube/AndroidStreamHooks.kt b/app/src/main/java/com/music/bitchord/data/innertube/AndroidStreamHooks.kt
+index 7db57f10..42fa1a40 100644
+--- a/app/src/main/java/com/music/bitchord/data/innertube/AndroidStreamHooks.kt
++++ b/app/src/main/java/com/music/bitchord/data/innertube/AndroidStreamHooks.kt
+@@ -9,7 +9,7 @@ import com.music.bitchord.data.MonotonicClock
+ import com.music.bitchord.data.TrackLog
+ import android.webkit.CookieManager
+ import com.music.bitchord.data.innertube.potoken.PoTokenGenerator
+-import com.music.bitchord.data.innertube.potoken.PoTokenWebView
++import com.music.bitchord.data.innertube.potoken.GeckoPoTokenMinter
+ import com.music.bitchord.data.settings.AppSettings
+ import com.music.bitchord.data.sources.SourceResolver
+ 
+@@ -58,10 +58,9 @@ object AndroidStreamHooks {
+         val app = context.applicationContext
+         val prefs = app.getSharedPreferences("innertubex_player_config", Context.MODE_PRIVATE)
+         // BotGuard PoTokens minted in a hidden WebView; what WEB_REMIX needs for age-restricted tracks.
+-        val webViewSupported by lazy { runCatching { CookieManager.getInstance() }.isSuccess }
+         val poTokens = PoTokenGenerator(
+-            createMinter = { PoTokenWebView.getNewPoTokenGenerator(app) },
+-            available = { webViewSupported },
++            createMinter = { GeckoPoTokenMinter.create(app) },
++            available = { true },
+         )
+         InnerTubeXResolver.init(
+             filesDir = app.filesDir,
+diff --git a/app/src/main/java/com/music/bitchord/data/innertube/potoken/GeckoPoTokenMinter.kt b/app/src/main/java/com/music/bitchord/data/innertube/potoken/GeckoPoTokenMinter.kt
+new file mode 100644
+index 00000000..d75c9e36
+--- /dev/null
++++ b/app/src/main/java/com/music/bitchord/data/innertube/potoken/GeckoPoTokenMinter.kt
+@@ -0,0 +1,124 @@
++package com.music.bitchord.data.innertube.potoken
++
++import android.content.Context
++import com.music.bitchord.auth.Gecko
++import com.music.bitchord.data.Http
++import com.music.bitchord.data.TrackLog
++import java.time.Instant
++import java.util.concurrent.atomic.AtomicLong
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.withContext
++import kotlinx.coroutines.withTimeout
++import okhttp3.Request
++import okhttp3.RequestBody.Companion.toRequestBody
++import org.json.JSONObject
++import org.mozilla.geckoview.WebExtension
++
++private const val TAG = "GeckoPoToken"
++
++/** The channel to the built-in extension. Touched on the main thread only. */
++private object Bridge {
++    private var started = false
++    private var port = CompletableDeferred<WebExtension.Port>()
++    private val pending = mutableMapOf<Long, CompletableDeferred<String>>()
++    private val ids = AtomicLong()
++
++    private val portDelegate = object : WebExtension.PortDelegate {
++        override fun onPortMessage(message: Any, source: WebExtension.Port) {
++            val json = message as? JSONObject ?: return
++            val waiting = pending.remove(json.optLong("id")) ?: return
++            if (json.has("error")) waiting.completeExceptionally(PoTokenException(json.getString("error")))
++            else waiting.complete(json.optString("result"))
++        }
++
++        override fun onDisconnect(source: WebExtension.Port) {
++            port = CompletableDeferred()
++        }
++    }
++
++    private fun start(context: Context) {
++        if (started) return
++        started = true
++        Gecko.get(context).webExtensionController
++            .ensureBuiltIn("resource://android/assets/gecko-potoken/", "potoken@rerechord")
++            .accept({ extension ->
++                extension?.setMessageDelegate(object : WebExtension.MessageDelegate {
++                    override fun onConnect(connected: WebExtension.Port) {
++                        connected.setDelegate(portDelegate)
++                        port.complete(connected)
++                    }
++                }, "browser")
++            }, { error ->
++                started = false
++                TrackLog.e(TAG, "Extension failed to load: ${error?.message}")
++            })
++    }
++
++    suspend fun call(context: Context, op: String, data: String): String = withContext(Dispatchers.Main) {
++        start(context)
++        val connected = port.await()
++        val id = ids.incrementAndGet()
++        val reply = CompletableDeferred<String>()
++        pending[id] = reply
++        try {
++            connected.postMessage(JSONObject().put("id", id).put("op", op).put("data", data))
++            reply.await()
++        } finally {
++            pending.remove(id)
++        }
++    }
++}
++
++/** Mints PoTokens in GeckoView, for devices whose WebView cannot run BotGuard. */
++class GeckoPoTokenMinter private constructor(
++    private val context: Context,
++    private val expires: Instant,
++) : PoTokenMinter {
++    @Volatile
++    override var isDead: Boolean = false
++        private set
++
++    override val isExpired: Boolean get() = Instant.now().isAfter(expires)
++
++    override suspend fun generatePoToken(identifier: String): String = try {
++        u8ToBase64(withTimeout(15_000) { Bridge.call(context, "mint", stringToU8(identifier)) })
++    } catch (e: Exception) {
++        if (e !is kotlinx.coroutines.CancellationException) isDead = true
++        throw e
++    }
++
++    override fun close() {
++        isDead = true
++    }
++
++    companion object {
++        suspend fun create(context: Context): GeckoPoTokenMinter = withTimeout(45_000) {
++            val key = "O43z0dpjhgX20SCx4KAo"
++            val challenge = parseChallengeData(post("Create", "[ \"$key\" ]"))
++            val response = Bridge.call(context, "run", challenge)
++            val (token, lifetime) = parseIntegrityTokenData(post("GenerateIT", "[ \"$key\", \"$response\" ]"))
++            Bridge.call(context, "minter", token)
++            TrackLog.d(TAG, "PoToken minter ready")
++            GeckoPoTokenMinter(context, Instant.now().plusSeconds(lifetime - 600))
++        }
++
++        private suspend fun post(method: String, body: String): String = withContext(Dispatchers.IO) {
++            val request = Request.Builder()
++                .url("https://www.youtube.com/api/jnn/v1/$method")
++                .post(body.toRequestBody())
++                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
++                .header("Accept", "application/json")
++                .header("Content-Type", "application/json+protobuf")
++                .header("Origin", "https://www.youtube.com")
++                .header("Referer", "https://www.youtube.com/")
++                .header("x-goog-api-key", "AIzaSyDyT5W0Jh49F30Pqqtyfdf7pDLFKLJoAnw")
++                .header("x-user-agent", "grpc-web-javascript/0.1")
++                .build()
++            Http.client.newCall(request).execute().use {
++                if (it.code != 200) throw PoTokenException("BotGuard $method returned ${it.code}")
++                it.body?.string()?.takeIf(String::isNotEmpty) ?: throw PoTokenException("BotGuard $method was empty")
++            }
++        }
++    }
++}
+diff --git a/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt b/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
+index 49b664a2..9e782b1b 100644
+--- a/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
++++ b/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
+@@ -1518,7 +1518,7 @@ object AppSettings {
+         downloadLikedSongs.value = prefs.getBoolean(KEY_DOWNLOAD_LIKED_SONGS, false)
+         crossfadeSeconds.value = prefs.getInt(KEY_CROSSFADE, 0)
+         playbackFadeMs.value = sanitizePlaybackFadeMs(prefs.getInt(KEY_PLAYBACK_FADE_MS, 0))
+-        smartFadeEnabled.value = prefs.getBoolean(KEY_SMART_FADE, false)
++        smartFadeEnabled.value = false // Automix is removed from this build.
+         _autoMixArtwork.value = AutoMixArtworkPreferences(
+             artTransition = prefs.getBoolean(KEY_AUTOMIX_ART_TRANSITION, false),
+             miniPlayerTransition = prefs.getBoolean(KEY_AUTOMIX_MINI_ART_TRANSITION, false),
+@@ -1596,7 +1596,7 @@ object AppSettings {
+                 .remove(KEY_FORCE_DOLBY_ATMOS)
+                 .apply()
+         } else {
+-            dolbyAtmos.value = prefs.getBoolean(KEY_DOLBY_ATMOS, false)
++            dolbyAtmos.value = false // Hidden from settings.
+         }
+         val savedDirectSource = if (prefs.contains(KEY_DIRECT_SOURCE_STREAM)) {
+             prefs.getBoolean(KEY_DIRECT_SOURCE_STREAM, true)
+@@ -1606,7 +1606,7 @@ object AppSettings {
+         val savedSeamlessUpgrade = prefs.getBoolean(KEY_SEAMLESS_QUALITY_UPGRADE, false)
+         val (resolvedDirect, resolvedSeamless) = resolveDirectSourceAndSeamless(savedDirectSource, savedSeamlessUpgrade)
+         directSourceStream.value = resolvedDirect
+-        seamlessQualityUpgrade.value = resolvedSeamless
++        seamlessQualityUpgrade.value = false // Hidden from settings.
+         if (savedSeamlessUpgrade && resolvedDirect) {
+             prefs.edit().putBoolean(KEY_SEAMLESS_QUALITY_UPGRADE, false).apply()
+         }
+@@ -1650,7 +1650,7 @@ object AppSettings {
+             AppFont.valueOf(prefs.getString(KEY_APP_FONT, null) ?: AppFont.DEFAULT.name)
+         }.getOrDefault(AppFont.DEFAULT)
+         autoplay.value = prefs.getBoolean(KEY_AUTOPLAY, true)
+-        filterAiMusic.value = prefs.getBoolean(KEY_FILTER_AI_MUSIC, false)
++        filterAiMusic.value = false // Hidden from settings.
+         aiFilterAllowlist.value = prefs.getStringSet(KEY_AI_FILTER_ALLOWLIST, emptySet()).orEmpty().toSet()
+         com.music.bitchord.data.aifilter.AiMusicFilter.setAllowlist(aiFilterAllowlist.value)
+         com.music.bitchord.data.aifilter.AiMusicFilter.setEnabled(filterAiMusic.value)
+@@ -1665,7 +1665,7 @@ object AppSettings {
+         repeatMode.value = prefs.getInt(KEY_REPEAT_MODE, Player.REPEAT_MODE_OFF)
+         showNerdStats.value = prefs.getBoolean(KEY_NERD_STATS, false)
+         showBestPart.value = prefs.getBoolean(KEY_BEST_PART, false)
+-        showListenTogetherButton.value = prefs.getBoolean(KEY_LISTEN_TOGETHER_BUTTON, false)
++        showListenTogetherButton.value = false // Hidden from settings.
+         reduceAnimation.value = prefs.getBoolean(KEY_REDUCE_ANIMATION, lowSpec)
+         keepScreenOn.value = runCatching {
+             KeepScreenOnMode.valueOf(prefs.getString(KEY_KEEP_SCREEN_ON, null) ?: KeepScreenOnMode.OFF.name)
+@@ -1732,7 +1732,7 @@ object AppSettings {
+         videoSquareAspect.value = prefs.getBoolean(KEY_VIDEO_SQUARE_ASPECT, false)
+         smartVersionAlignment.value = prefs.getBoolean(KEY_SMART_VERSION_ALIGNMENT, true)
+         reduceDynamicBlur.value = prefs.getBoolean(KEY_REDUCE_BLUR, lowSpec)
+-        disableBlendEffects.value = prefs.getBoolean(KEY_DISABLE_BLEND_EFFECTS, false)
++        disableBlendEffects.value = prefs.getBoolean(KEY_DISABLE_BLEND_EFFECTS, lowSpec)
+         liquidGlass.value = prefs.getBoolean(KEY_LIQUID_GLASS, false)
+         glassPerformance.value = prefs.getBoolean(KEY_GLASS_PERFORMANCE, false)
+         progressiveBlur.value = prefs.getBoolean(KEY_PROGRESSIVE_BLUR, false)
+@@ -1800,7 +1800,7 @@ object AppSettings {
+         )
+         val savedLyricsStyle = prefs.getString(KEY_LYRICS_STYLE, null)
+         lyricsStyle.value = LyricsStyle.entries.firstOrNull { it.name == savedLyricsStyle && it != LyricsStyle.DEFAULT }
+-            ?: LyricsStyle.MOTION
++            ?: if (lowSpec) LyricsStyle.PLAIN else LyricsStyle.MOTION
+         playerTheme.value = runCatching {
+             PlayerTheme.valueOf(prefs.getString(KEY_PLAYER_THEME, null).orEmpty())
+         }.getOrElse {
+@@ -2171,17 +2171,8 @@ object AppSettings {
+         return ((bounded + 50) / 100) * 100
+     }
+ 
+-    fun setSmartFadeEnabled(value: Boolean) {
+-        if (smartFadeEnabled.value != value) {
+-            val previous = _autoMixArtwork.value
+-            _autoMixArtwork.value = previous.copy(
+-                skipArtworkThrough = artworkCutoff(previous.skipArtworkThrough),
+-                skipMiniThrough = artworkCutoff(previous.skipMiniThrough),
+-            )
+-        }
+-        smartFadeEnabled.value = value
+-        prefs.edit().putBoolean(KEY_SMART_FADE, value).apply()
+-    }
++    /** Automix is removed from this build: it can never be switched on. */
++    fun setSmartFadeEnabled(@Suppress("UNUSED_PARAMETER") value: Boolean) = Unit
+ 
+     fun setAutoMixArtTransition(value: Boolean) {
+         val previous = _autoMixArtwork.value
+diff --git a/app/src/main/java/com/music/bitchord/ui/app/AppActionMenus.kt b/app/src/main/java/com/music/bitchord/ui/app/AppActionMenus.kt
+index af1a2425..5a8f3be5 100644
+--- a/app/src/main/java/com/music/bitchord/ui/app/AppActionMenus.kt
++++ b/app/src/main/java/com/music/bitchord/ui/app/AppActionMenus.kt
+@@ -387,17 +387,7 @@ internal fun AppSongMenuBody(
+         onNowPlayingLayout = if (fromPlayer) {
+             { modals.songActions = null; shell.showPlayerLayouts = true }
+         } else null,
+-        onVideoMode = if (fromPlayer &&
+-            !shell.fullVideoMode &&
+-            MusicVideoEngine.companionVideoId.value == null &&
+-            !(song.isVideo && MusicOnlyPlayback.showsPicture(song.videoId))
+-        ) {
+-            {
+-                modals.songActions = null
+-                shell.fullVideoSearching = true
+-                shell.fullVideoMode = true
+-            }
+-        } else null,
++        onVideoMode = null, // Audio only.
+         onEqualizer = if (fromPlayer && !fromQueue) {
+             {
+                 modals.songActions = null
+diff --git a/app/src/main/java/com/music/bitchord/ui/app/AppOverlaysHost.kt b/app/src/main/java/com/music/bitchord/ui/app/AppOverlaysHost.kt
+index 26fd8bb9..c9c56c4f 100644
+--- a/app/src/main/java/com/music/bitchord/ui/app/AppOverlaysHost.kt
++++ b/app/src/main/java/com/music/bitchord/ui/app/AppOverlaysHost.kt
+@@ -1,5 +1,6 @@
+ package com.music.bitchord.ui.app
+ 
++import com.music.bitchord.auth.GeckoSignIn
+ import android.content.Intent
+ import android.net.Uri
+ import androidx.activity.compose.BackHandler
+@@ -205,6 +206,19 @@ private fun YtMusicWebSessionOverlay(
+     var captureFailed by remember(mode) { mutableStateOf(false) }
+     var pageReady by remember(mode) { mutableStateOf(false) }
+     var confirmingProfile by remember(mode) { mutableStateOf(false) }
++    if (mode == WebSessionMode.SIGN_IN) {
++        GeckoSignIn(onClose = { shell.webSession = null }) { session, done ->
++            viewModel.onWebSession(session, mode) { accepted ->
++                done(accepted)
++                if (accepted) {
++                    shell.webSession = null
++                    shell.selectedTab =
++                        viewModel.navigator.switchTab(shell.selectedTab, TAB_LIBRARY, fresh = true)
++                }
++            }
++        }
++        return
++    }
+     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+         Column(Modifier.fillMaxSize()) {
+             Row(
+diff --git a/app/src/main/java/com/music/bitchord/ui/onboarding/OnboardingScreen.kt b/app/src/main/java/com/music/bitchord/ui/onboarding/OnboardingScreen.kt
+index 9d494868..d4a28ee6 100644
+--- a/app/src/main/java/com/music/bitchord/ui/onboarding/OnboardingScreen.kt
++++ b/app/src/main/java/com/music/bitchord/ui/onboarding/OnboardingScreen.kt
+@@ -104,11 +104,10 @@ fun OnboardingScreen(
+     onFinish: () -> Unit,
+     modifier: Modifier = Modifier,
+ ) {
+-    var page by rememberSaveable { mutableIntStateOf(PAGE_NAME) }
++    var page by rememberSaveable { mutableIntStateOf(PAGE_CONNECT) }
+     var name by rememberSaveable { mutableStateOf(initialName) }
+     val focusManager = LocalFocusManager.current
+ 
+-    BackHandler(enabled = page == PAGE_CONNECT) { page = PAGE_NAME }
+     // "Sign in with Google" goes through the app's own sign-in WebView, raised
+     // over this page; the account landing is what ends the welcome.
+     LaunchedEffect(signedIn, page) {
+@@ -266,8 +265,6 @@ private fun ColumnScope.ConnectPage(
+     onSkip: () -> Unit,
+ ) {
+     Spacer(Modifier.height(16.dp))
+-    BackButton(onBack)
+-    Spacer(Modifier.height(20.dp))
+     Title(stringResource(R.string.onboarding_connect_title))
+     Spacer(Modifier.height(14.dp))
+     Text(
+diff --git a/app/src/main/java/com/music/bitchord/ui/screens/SettingsAudioSections.kt b/app/src/main/java/com/music/bitchord/ui/screens/SettingsAudioSections.kt
+index 0a707b8c..41897a4f 100644
+--- a/app/src/main/java/com/music/bitchord/ui/screens/SettingsAudioSections.kt
++++ b/app/src/main/java/com/music/bitchord/ui/screens/SettingsAudioSections.kt
+@@ -656,27 +656,6 @@ internal fun SettingsPlaybackSection(
+             val smartQueueOrderTitle = stringResource(R.string.automix_smart_queue_order)
+             val automixStyleTitle = stringResource(R.string.automix_style)
+             val automixPerformanceTitle = stringResource(R.string.automix_performance)
+-            row(
+-                automixTitle, "crossfade", "smart fade", "mix",
+-                artTransitionTitle, miniArtTransitionTitle,
+-                loudnessMatchTitle, harmonicAwareTitle,
+-                liveBadgeTitle, smartQueueOrderTitle,
+-                automixStyleTitle, automixPerformanceTitle,
+-                "style", "preset", "smooth", "rise", "fade", "club", "cpu", "battery",
+-                key = "automix",
+-            ) {
+-                BypassedByBitPerfect(bitPerfectReady) {
+-                    SettingsRow(
+-                        icon = SfIcons.AutoAwesome,
+-                        title = automixTitle,
+-                        subtitle = stringResource(
+-                            if (smartFade) R.string.automix_enabled_subtitle else R.string.automix_disabled_subtitle,
+-                        ),
+-                        value = if (smartFade) automixStyle.localizedLabel() else stringResource(R.string.off),
+-                        onClick = { onOpenChoice(SettingsChoiceKind.AUTOMIX) },
+-                    )
+-                }
+-            }
+             if (!smartFade) {
+                 val crossfadeTitle = stringResource(R.string.crossfade)
+                 row(crossfadeTitle, "fade", "gapless") {
+@@ -1372,34 +1351,6 @@ internal fun SettingsContentPreferencesSection(
+             if (showBlockedArtists) {
+                 BlockedArtistsDialog(onDismiss = { showBlockedArtists = false })
+             }
+-            val filterAiMusic by AppSettings.filterAiMusic.collectAsStateWithLifecycle()
+-            val aiAllowlist by AppSettings.aiFilterAllowlist.collectAsStateWithLifecycle()
+-            val filterAiTitle = stringResource(R.string.filter_ai_music)
+-            row(filterAiTitle, "ai", "filter", "slop", "hide", "generated", "music", "block") {
+-                SettingsRow(
+-                    icon = SfIcons.VisibilityOff,
+-                    title = filterAiTitle,
+-                    subtitle = stringResource(R.string.filter_ai_music_subtitle),
+-                    trailing = {
+-                        IosSwitch(
+-                            checked = filterAiMusic,
+-                            onCheckedChange = AppSettings::setFilterAiMusic,
+-                        )
+-                    },
+-                    onClick = { AppSettings.setFilterAiMusic(!filterAiMusic) },
+-                )
+-            }
+-            if (aiAllowlist.isNotEmpty()) {
+-                val resetAllowlistTitle = stringResource(R.string.ai_filter_clear_allowlist)
+-                row(resetAllowlistTitle, "ai", "allowlist", "reset", "not ai") {
+-                    SettingsRow(
+-                        icon = SfIcons.VisibilityOff,
+-                        title = resetAllowlistTitle,
+-                        subtitle = stringResource(R.string.ai_filter_allowlist_count, aiAllowlist.size),
+-                        onClick = AppSettings::clearAiAllowlist,
+-                    )
+-                }
+-            }
+         }
+ 
+     }
+diff --git a/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt b/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
+index 53706f96..fec9e50d 100644
+--- a/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
++++ b/app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt
+@@ -371,7 +371,6 @@ fun SettingsScreen(
+     val search = SettingsSearch(if (section == null) searchQuery else "", inPage = section != null)
+     val searching = section == null && searchQuery.isNotBlank()
+     val hiddenLocalOnlyCategories = setOf(
+-        SettingsCategory.DOWNLOADS,
+         SettingsCategory.CONTENT_PREFERENCES,
+     )
+     fun shows(category: SettingsCategory) =
+@@ -467,7 +466,7 @@ fun SettingsScreen(
+                         onClick = onAccountScrobbling,
+                     )
+                 }
+-                if (!localOnly) {
++                if (false) { // Listen Together hidden
+                     // Sits with the account rather than with Playback: a party is up to
+                     // five signed-in people, and being signed in is the whole of what
+                     // the row needs before it will do anything.
+@@ -522,30 +521,6 @@ fun SettingsScreen(
+                 // One line on purpose: it qualifies the row above rather than
+                 // being a setting of its own, so it reads as part of Sources.
+                 if (!localOnly) {
+-                val directSourceTitle = stringResource(R.string.direct_source_stream)
+-                // Drawn like the animated-cover cellular line: no icon, no divider.
+-                row(directSourceTitle, "addon", "direct", "prefetch", "read-ahead", divided = false) {
+-                    // Off for the length of a party: holding every fetch until a
+-                    // track is about to play would leave this phone behind the
+-                    // others at each sync — see [DirectSourceGate.isActive].
+-                    SettingsSubRow(
+-                        icon = SfIcons.Cloud,
+-                        title = directSourceTitle,
+-                        checked = directSourceStream && !party.inParty,
+-                        onCheckedChange = AppSettings::setDirectSourceStream,
+-                        subtitle = stringResource(R.string.direct_source_stream_in_party).takeIf { party.inParty },
+-                        enabled = !party.inParty,
+-                    )
+-                }
+-                row("Seamless Quality Upgrade", "quality", "upgrade", "crossfade", "gapless", divided = false) {
+-                    SettingsSubRow(
+-                        icon = SfIcons.Upgrade,
+-                        title = "Seamless Quality Upgrade",
+-                        checked = seamlessQualityUpgrade,
+-                        onCheckedChange = AppSettings::setSeamlessQualityUpgrade,
+-                        subtitle = "Keep music playing while a better addon stream is prepared. Exclusive DAC output stays Bit-Perfect.",
+-                    )
+-                }
+                 val onWifiTitle = stringResource(R.string.on_wifi)
+                 row(onWifiTitle, "wi-fi", "streaming quality") {
+                     SettingsRow(
+@@ -556,41 +531,6 @@ fun SettingsScreen(
+                         onClick = { onOpenChoice(SettingsChoiceKind.AUDIO_QUALITY_WIFI) },
+                     )
+                 }
+-                val onMobileDataTitle = stringResource(R.string.on_mobile_data)
+-                row(onMobileDataTitle, "cellular", "streaming quality") {
+-                    SettingsRow(
+-                        icon = SfIcons.SignalCellularAlt,
+-                        title = onMobileDataTitle,
+-                        badge = stringResource(R.string.in_use).takeIf { metered == true },
+-                        value = cellularQuality.settingsLocalizedLabel(),
+-                        onClick = { onOpenChoice(SettingsChoiceKind.AUDIO_QUALITY_CELLULAR) },
+-                    )
+-                }
+-                // Sits with the quality ceilings rather than with Playback: it
+-                // decides which version of a track gets fetched, the same question
+-                // the two rows above answer, and not how one is played back.
+-                //
+-                // Greyed rather than hidden where the device can't decode E-AC-3.
+-                // A missing row reads as a feature the app doesn't have; a disabled
+-                // one with a reason under it is the difference between "BitChord
+-                // has no Atmos" and "this phone has no Dolby decoder", and only the
+-                // second is true. The stored preference is left untouched either
+-                // way — see [AppSettings.dolbyAtmos].
+-                val dolbyAtmosTitle = stringResource(R.string.dolby_atmos)
+-                row(dolbyAtmosTitle, "dolby", "atmos", "surround", "e-ac-3", "usb", "bitperfect", "addon", divided = false) {
+-                    SettingsRow(
+-                        iconPainter = painterResource(R.drawable.ic_dolby_atmos),
+-                        title = dolbyAtmosTitle,
+-                        subtitle = stringResource(R.string.dolby_atmos_subtitle),
+-                        trailing = {
+-                            IosSwitch(
+-                                checked = dolbyAtmos,
+-                                onCheckedChange = AppSettings::setDolbyAtmos,
+-                            )
+-                        },
+-                        onClick = { AppSettings.setDolbyAtmos(!dolbyAtmos) },
+-                    )
+-                }
+                 JioSaavnSearchRow(onConfirmJioSaavn = onConfirmJioSaavn)
+                 }
+             }
+@@ -608,7 +548,7 @@ fun SettingsScreen(
+             SupportDeveloperGroup(search)
+         }
+ 
+-        if (shows(SettingsCategory.DOWNLOADS)) {
++        if (false /* Downloads hidden */) {
+             SettingsDownloadsSection(
+                 prefs = prefs,
+                 search = search,
+diff --git a/settings.gradle.kts b/settings.gradle.kts
+index 1c556e10..aed09c4c 100644
+--- a/settings.gradle.kts
++++ b/settings.gradle.kts
+@@ -12,6 +12,9 @@ dependencyResolutionManagement {
+         mavenCentral()
+         // NewPipeExtractor is published via JitPack.
+         maven("https://jitpack.io")
++        maven("https://maven.mozilla.org/maven2") {
++            content { includeGroup("org.mozilla.geckoview") }
++        }
+     }
+ }
+ 
