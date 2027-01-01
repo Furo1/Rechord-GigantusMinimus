@@ -1,5 +1,5 @@
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index ee8ec275..5b0b8645 100644
+index ee8ec275..26374370 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -246,6 +246,8 @@ android {
@@ -19,11 +19,30 @@ index ee8ec275..5b0b8645 100644
      // Direct USB DAC core (Rust usbdac-core + Kotlin SDK; GPL-3.0-only).
      implementation(files(usbdacAar))
  
+@@ -552,7 +555,7 @@ dependencies {
+     // The full android artifact, not onnxruntime-mobile: mobile only loads .ort
+     // files, which would put an offline conversion step between the model and
+     // the app for a saving that does not matter in a self-distributed APK.
+-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.0")
++    // Automix is removed, so its ONNX runtime is not packaged.
+ 
+     // ---- Casting: Google Cast sender + the route discovery it sits on ----
+     // The framework and the router only. media3-cast is left out on purpose:
 diff --git a/app/proguard-rules.pro b/app/proguard-rules.pro
-index c5bfaa8e..5c77b8cc 100644
+index c5bfaa8e..87aad1f8 100644
 --- a/app/proguard-rules.pro
 +++ b/app/proguard-rules.pro
-@@ -96,3 +96,7 @@
+@@ -42,7 +42,8 @@
+ # ---- Native and crypto --------------------------------------------------------
+ # ONNX Runtime and QuickJS are called from JNI, which R8 cannot see. SMBJ picks
+ # its authenticators and event bus handlers reflectively.
+--keep class ai.onnxruntime.** { *; }
++# Automix is removed; nothing loads ONNX Runtime.
++-dontwarn ai.onnxruntime.**
+ -keep class com.hierynomus.** { *; }
+ -keep class net.engio.mbassy.** { *; }
+ # BouncyCastle needs no keep rule: SMBJ (BCSecurityProvider), libadb (pairing's
+@@ -96,3 +97,7 @@
  -dontwarn org.conscrypt.**
  -dontwarn com.android.org.conscrypt.**
  -dontwarn io.github.muntashirakon.adb.**
@@ -270,6 +289,39 @@ index 00000000..c4a9c59c
 +        loggedIn = true,
 +    )
 +}
+diff --git a/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt b/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
+index 49b664a2..de661f89 100644
+--- a/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
++++ b/app/src/main/java/com/music/bitchord/data/settings/AppSettings.kt
+@@ -1518,7 +1518,7 @@ object AppSettings {
+         downloadLikedSongs.value = prefs.getBoolean(KEY_DOWNLOAD_LIKED_SONGS, false)
+         crossfadeSeconds.value = prefs.getInt(KEY_CROSSFADE, 0)
+         playbackFadeMs.value = sanitizePlaybackFadeMs(prefs.getInt(KEY_PLAYBACK_FADE_MS, 0))
+-        smartFadeEnabled.value = prefs.getBoolean(KEY_SMART_FADE, false)
++        smartFadeEnabled.value = false // Automix is removed from this build.
+         _autoMixArtwork.value = AutoMixArtworkPreferences(
+             artTransition = prefs.getBoolean(KEY_AUTOMIX_ART_TRANSITION, false),
+             miniPlayerTransition = prefs.getBoolean(KEY_AUTOMIX_MINI_ART_TRANSITION, false),
+@@ -2171,17 +2171,8 @@ object AppSettings {
+         return ((bounded + 50) / 100) * 100
+     }
+ 
+-    fun setSmartFadeEnabled(value: Boolean) {
+-        if (smartFadeEnabled.value != value) {
+-            val previous = _autoMixArtwork.value
+-            _autoMixArtwork.value = previous.copy(
+-                skipArtworkThrough = artworkCutoff(previous.skipArtworkThrough),
+-                skipMiniThrough = artworkCutoff(previous.skipMiniThrough),
+-            )
+-        }
+-        smartFadeEnabled.value = value
+-        prefs.edit().putBoolean(KEY_SMART_FADE, value).apply()
+-    }
++    /** Automix is removed from this build: it can never be switched on. */
++    fun setSmartFadeEnabled(@Suppress("UNUSED_PARAMETER") value: Boolean) = Unit
+ 
+     fun setAutoMixArtTransition(value: Boolean) {
+         val previous = _autoMixArtwork.value
 diff --git a/app/src/main/java/com/music/bitchord/ui/app/AppOverlaysHost.kt b/app/src/main/java/com/music/bitchord/ui/app/AppOverlaysHost.kt
 index 26fd8bb9..c9c56c4f 100644
 --- a/app/src/main/java/com/music/bitchord/ui/app/AppOverlaysHost.kt
@@ -301,6 +353,64 @@ index 26fd8bb9..c9c56c4f 100644
      Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
          Column(Modifier.fillMaxSize()) {
              Row(
+diff --git a/app/src/main/java/com/music/bitchord/ui/onboarding/OnboardingScreen.kt b/app/src/main/java/com/music/bitchord/ui/onboarding/OnboardingScreen.kt
+index 9d494868..d4a28ee6 100644
+--- a/app/src/main/java/com/music/bitchord/ui/onboarding/OnboardingScreen.kt
++++ b/app/src/main/java/com/music/bitchord/ui/onboarding/OnboardingScreen.kt
+@@ -104,11 +104,10 @@ fun OnboardingScreen(
+     onFinish: () -> Unit,
+     modifier: Modifier = Modifier,
+ ) {
+-    var page by rememberSaveable { mutableIntStateOf(PAGE_NAME) }
++    var page by rememberSaveable { mutableIntStateOf(PAGE_CONNECT) }
+     var name by rememberSaveable { mutableStateOf(initialName) }
+     val focusManager = LocalFocusManager.current
+ 
+-    BackHandler(enabled = page == PAGE_CONNECT) { page = PAGE_NAME }
+     // "Sign in with Google" goes through the app's own sign-in WebView, raised
+     // over this page; the account landing is what ends the welcome.
+     LaunchedEffect(signedIn, page) {
+@@ -266,8 +265,6 @@ private fun ColumnScope.ConnectPage(
+     onSkip: () -> Unit,
+ ) {
+     Spacer(Modifier.height(16.dp))
+-    BackButton(onBack)
+-    Spacer(Modifier.height(20.dp))
+     Title(stringResource(R.string.onboarding_connect_title))
+     Spacer(Modifier.height(14.dp))
+     Text(
+diff --git a/app/src/main/java/com/music/bitchord/ui/screens/SettingsAudioSections.kt b/app/src/main/java/com/music/bitchord/ui/screens/SettingsAudioSections.kt
+index 0a707b8c..df6a4ecf 100644
+--- a/app/src/main/java/com/music/bitchord/ui/screens/SettingsAudioSections.kt
++++ b/app/src/main/java/com/music/bitchord/ui/screens/SettingsAudioSections.kt
+@@ -656,27 +656,6 @@ internal fun SettingsPlaybackSection(
+             val smartQueueOrderTitle = stringResource(R.string.automix_smart_queue_order)
+             val automixStyleTitle = stringResource(R.string.automix_style)
+             val automixPerformanceTitle = stringResource(R.string.automix_performance)
+-            row(
+-                automixTitle, "crossfade", "smart fade", "mix",
+-                artTransitionTitle, miniArtTransitionTitle,
+-                loudnessMatchTitle, harmonicAwareTitle,
+-                liveBadgeTitle, smartQueueOrderTitle,
+-                automixStyleTitle, automixPerformanceTitle,
+-                "style", "preset", "smooth", "rise", "fade", "club", "cpu", "battery",
+-                key = "automix",
+-            ) {
+-                BypassedByBitPerfect(bitPerfectReady) {
+-                    SettingsRow(
+-                        icon = SfIcons.AutoAwesome,
+-                        title = automixTitle,
+-                        subtitle = stringResource(
+-                            if (smartFade) R.string.automix_enabled_subtitle else R.string.automix_disabled_subtitle,
+-                        ),
+-                        value = if (smartFade) automixStyle.localizedLabel() else stringResource(R.string.off),
+-                        onClick = { onOpenChoice(SettingsChoiceKind.AUTOMIX) },
+-                    )
+-                }
+-            }
+             if (!smartFade) {
+                 val crossfadeTitle = stringResource(R.string.crossfade)
+                 row(crossfadeTitle, "fade", "gapless") {
 diff --git a/settings.gradle.kts b/settings.gradle.kts
 index 1c556e10..aed09c4c 100644
 --- a/settings.gradle.kts
