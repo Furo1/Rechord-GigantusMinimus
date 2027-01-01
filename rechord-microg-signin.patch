@@ -1,252 +1,317 @@
-diff --git a/app/src/main/java/com/music/bitchord/auth/MicroGButton.kt b/app/src/main/java/com/music/bitchord/auth/MicroGButton.kt
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index ee8ec275..5b0b8645 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -246,6 +246,8 @@ android {
+             // Excluding third-party 32-bit x86 libs keeps the universal APK
+             // free of incomplete x86 binaries and ~38 MB smaller to install.
+             excludes += "lib/x86/**"
++            // Phones and players are ARM; Gecko for x86_64 would only add weight.
++            excludes += "lib/x86_64/**"
+         }
+         resources {
+             // SMBJ's BouncyCastle and jspecify both ship this descriptor.
+@@ -406,6 +408,7 @@ val usbdacAar: File = run {
+ dependencies {
+     implementation(project(":shared"))
+     implementation(project(":sharedUi"))
++    implementation("org.mozilla.geckoview:geckoview:150.0.20260511200624")
+     // Direct USB DAC core (Rust usbdac-core + Kotlin SDK; GPL-3.0-only).
+     implementation(files(usbdacAar))
+ 
+diff --git a/app/proguard-rules.pro b/app/proguard-rules.pro
+index c5bfaa8e..5c77b8cc 100644
+--- a/app/proguard-rules.pro
++++ b/app/proguard-rules.pro
+@@ -96,3 +96,7 @@
+ -dontwarn org.conscrypt.**
+ -dontwarn com.android.org.conscrypt.**
+ -dontwarn io.github.muntashirakon.adb.**
++
++# GeckoView bundles SnakeYAML, which names desktop Java classes.
++-dontwarn java.beans.**
++-dontwarn javax.script.**
+diff --git a/app/src/main/assets/gecko-login/background.js b/app/src/main/assets/gecko-login/background.js
 new file mode 100644
-index 0000000..ee02666
+index 00000000..910a497f
 --- /dev/null
-+++ b/app/src/main/java/com/music/bitchord/auth/MicroGButton.kt
-@@ -0,0 +1,74 @@
++++ b/app/src/main/assets/gecko-login/background.js
+@@ -0,0 +1,14 @@
++// Hands YouTube Music's cookies to the app once a sign-in has created them.
++async function check() {
++  try {
++    const cookies = await browser.cookies.getAll({ url: "https://music.youtube.com/" });
++    if (cookies.some(c => c.name === "SAPISID" || c.name === "__Secure-3PAPISID")) {
++      const cookie = cookies.map(c => `${c.name}=${c.value}`).join("; ");
++      await browser.runtime.sendNativeMessage("browser", { cookie });
++    }
++  } catch (e) {
++    // The app is not listening yet; try again.
++  }
++  setTimeout(check, 1500);
++}
++check();
+diff --git a/app/src/main/assets/gecko-login/manifest.json b/app/src/main/assets/gecko-login/manifest.json
+new file mode 100644
+index 00000000..47f0686e
+--- /dev/null
++++ b/app/src/main/assets/gecko-login/manifest.json
+@@ -0,0 +1,8 @@
++{
++  "manifest_version": 2,
++  "name": "Re-Rechord sign-in",
++  "version": "1.0",
++  "browser_specific_settings": { "gecko": { "id": "login@rerechord" } },
++  "permissions": ["cookies", "nativeMessaging", "geckoViewAddons", "*://*.youtube.com/*"],
++  "background": { "scripts": ["background.js"] }
++}
+diff --git a/app/src/main/java/com/music/bitchord/BitChordApplication.kt b/app/src/main/java/com/music/bitchord/BitChordApplication.kt
+index 055a9aee..70eb9419 100644
+--- a/app/src/main/java/com/music/bitchord/BitChordApplication.kt
++++ b/app/src/main/java/com/music/bitchord/BitChordApplication.kt
+@@ -61,6 +61,12 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
+         if (!BuildConfig.DEBUG) System.setProperty("slf4j.internal.verbosity", "ERROR")
+     }
+ 
++    private val isGeckoProcess: Boolean by lazy {
++        val name = java.io.File("/proc/self/cmdline").readText().trim('\u0000')
++        Regex(":(tab|isolatedTab|gpu|rdd|utility|socket|gmplugin|media|crash|zygote|ipdl)")
++            .containsMatchIn(name)
++    }
++
+     /** Asked for on first use rather than at launch; see [PlaylistSync.init]. */
+     override val workManagerConfiguration: Configuration
+         get() = Configuration.Builder().build()
+@@ -69,6 +75,8 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
+     @kotlin.OptIn(ExperimentalComposeUiApi::class)
+     override fun onCreate() {
+         super.onCreate()
++        // Gecko's helper processes must not run the app's startup.
++        if (isGeckoProcess) return
+         com.music.bitchord.playback.ArtworkContentProvider.init(this)
+         com.music.bitchord.data.AppDiagnostics.install(this)
+         // Begin preference parsing before the first dependent read, as in Auris.
+@@ -294,6 +302,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
+     @Suppress("DEPRECATION")
+     override fun onTrimMemory(level: Int) {
+         super.onTrimMemory(level)
++        if (isGeckoProcess) return
+         if (shouldTrimUiMemory(level)) {
+             val backgrounded = level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+             if (backgrounded) com.music.bitchord.data.LocalLibraryIndex.flushPendingPersistAsync(this)
+@@ -308,6 +317,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
+     @Suppress("DEPRECATION")
+     override fun onLowMemory() {
+         super.onLowMemory()
++        if (isGeckoProcess) return
+         com.music.bitchord.data.LocalLibraryIndex.flushPendingPersistAsync(this)
+         trimUiCaches(includeVisualSurfaces = true)
+     }
+diff --git a/app/src/main/java/com/music/bitchord/auth/GeckoSignIn.kt b/app/src/main/java/com/music/bitchord/auth/GeckoSignIn.kt
+new file mode 100644
+index 00000000..c4a9c59c
+--- /dev/null
++++ b/app/src/main/java/com/music/bitchord/auth/GeckoSignIn.kt
+@@ -0,0 +1,157 @@
 +package com.music.bitchord.auth
 +
-+import android.accounts.AccountManager
-+import android.app.Activity
-+import android.content.ContextWrapper
-+import androidx.activity.compose.rememberLauncherForActivityResult
-+import androidx.activity.result.contract.ActivityResultContracts
-+import androidx.compose.foundation.rememberScrollState
-+import androidx.compose.foundation.text.selection.SelectionContainer
-+import androidx.compose.foundation.verticalScroll
-+import androidx.compose.material3.AlertDialog
-+import androidx.compose.material3.Text
-+import androidx.compose.material3.TextButton
++import android.content.Context
++import androidx.compose.foundation.layout.*
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.rounded.Close
++import androidx.compose.material3.*
 +import androidx.compose.runtime.*
++import androidx.compose.ui.Alignment
 +import androidx.compose.ui.Modifier
 +import androidx.compose.ui.platform.LocalContext
-+import kotlinx.coroutines.CancellationException
-+import kotlinx.coroutines.launch
-+
-+@Composable
-+fun MicroGButton(onSession: (CapturedSession) -> Unit) {
-+    val context = LocalContext.current
-+    val activity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
-+        .filterIsInstance<Activity>()
-+        .firstOrNull() ?: return
-+    val scope = rememberCoroutineScope()
-+    var busy by remember { mutableStateOf(false) }
-+    var failure by remember { mutableStateOf<String?>(null) }
-+    fun fail(message: String?) {
-+        failure = message ?: "Unknown error"
-+    }
-+    failure?.let { report ->
-+        AlertDialog(
-+            onDismissRequest = { failure = null },
-+            title = { Text("microG sign-in failed") },
-+            text = {
-+                SelectionContainer {
-+                    Text(report, Modifier.verticalScroll(rememberScrollState()))
-+                }
-+            },
-+            confirmButton = { TextButton(onClick = { failure = null }) { Text("Close") } },
-+        )
-+    }
-+
-+    val picker = rememberLauncherForActivityResult(
-+        ActivityResultContracts.StartActivityForResult(),
-+    ) { result ->
-+        val data = result.data
-+        val name = data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
-+        val type = data?.getStringExtra(AccountManager.KEY_ACCOUNT_TYPE)
-+        if (result.resultCode != Activity.RESULT_OK || name == null || type == null) {
-+            return@rememberLauncherForActivityResult
-+        }
-+        busy = true
-+        scope.launch {
-+            try {
-+                onSession(MicroGSignIn.signIn(activity, name, type))
-+            } catch (e: CancellationException) {
-+                throw e
-+            } catch (e: Exception) {
-+                fail(e.message)
-+            } finally {
-+                busy = false
-+            }
-+        }
-+    }
-+    TextButton(
-+        enabled = !busy,
-+        onClick = {
-+            runCatching { picker.launch(MicroGSignIn.chooseAccountIntent()) }
-+                .onFailure { fail(it.message) }
-+        },
-+    ) { Text(if (busy) "Signing in…" else "Sign in with microG") }
-+}
-diff --git a/app/src/main/java/com/music/bitchord/auth/MicroGSignIn.kt b/app/src/main/java/com/music/bitchord/auth/MicroGSignIn.kt
-new file mode 100644
-index 0000000..08185af
---- /dev/null
-+++ b/app/src/main/java/com/music/bitchord/auth/MicroGSignIn.kt
-@@ -0,0 +1,134 @@
-+package com.music.bitchord.auth
-+
-+import android.accounts.Account
-+import android.accounts.AccountManager
-+import android.app.Activity
-+import android.content.Intent
-+import java.net.URLEncoder
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.viewinterop.AndroidView
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
 +import kotlinx.coroutines.withContext
-+import okhttp3.Cookie
-+import okhttp3.CookieJar
-+import okhttp3.HttpUrl
-+import okhttp3.HttpUrl.Companion.toHttpUrl
 +import okhttp3.OkHttpClient
 +import okhttp3.Request
++import org.json.JSONObject
++import org.mozilla.geckoview.GeckoResult
++import org.mozilla.geckoview.GeckoRuntime
++import org.mozilla.geckoview.GeckoSession
++import org.mozilla.geckoview.GeckoView
++import org.mozilla.geckoview.StorageController
++import org.mozilla.geckoview.WebExtension
 +
-+/**
-+ * YouTube Music sign-in through an account already held by microG, no WebView.
-+ * microG exchanges the account for a one-time "weblogin" URL; following it
-+ * over plain HTTP yields the same cookies a browser login would.
-+ */
-+object MicroGSignIn {
-+    // Official microG, ReVanced GmsCore, Vanced microG.
-+    private val TYPES = arrayOf("com.google", "app.revanced", "com.mgoogle")
-+    private const val MUSIC = "https://music.youtube.com/"
-+    private const val UA =
-+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-+            "(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
++private const val MUSIC = "https://music.youtube.com/"
++private const val LOGIN =
++    "https://accounts.google.com/ServiceLogin?ltmpl=music&service=youtube" +
++        "&continue=https%3A%2F%2Fmusic.youtube.com%2F"
 +
-+    fun chooseAccountIntent(): Intent =
-+        AccountManager.newChooseAccountIntent(null, null, TYPES, null, null, null, null)
-+
-+    suspend fun signIn(activity: Activity, name: String, type: String): CapturedSession =
-+        withContext(Dispatchers.IO) {
-+            val target = URLEncoder.encode(MUSIC, "UTF-8")
-+            val failures = mutableListOf<String>()
-+            for (form in listOf("continue=", "service=youtube&continue=")) {
-+                try {
-+                    val manager = AccountManager.get(activity)
-+                    val url = manager
-+                        .getAuthToken(Account(name, type), "weblogin:$form$target", null, activity, null, null)
-+                        .result.getString(AccountManager.KEY_AUTHTOKEN)
-+                    // The link works once, so Android must not hand out a cached copy.
-+                    if (url != null) manager.invalidateAuthToken(type, url)
-+                    check(url != null && url.startsWith("https://")) { "microG returned no web link" }
-+                    return@withContext exchange(url)
-+                } catch (e: CancellationException) {
-+                    throw e
-+                } catch (e: Exception) {
-+                    failures += "[$form] ${e.javaClass.simpleName}: " +
-+                        (e.message ?: "").replace(Regex("\\?\\S*(auth|token)=\\S*", RegexOption.IGNORE_CASE), "?…")
-+                }
-+            }
-+            error(failures.joinToString("\n\n"))
-+        }
-+
-+    // Google sometimes moves on with a page instead of an HTTP redirect.
-+    private val PAGE_REDIRECT = Regex(
-+        """(?:http-equiv=["']refresh["'][^>]*url=|location\.replace\(["']|location(?:\.href)?\s*=\s*["'])([^"'>]+)""",
-+        RegexOption.IGNORE_CASE,
-+    )
-+
-+    private fun exchange(loginUrl: String): CapturedSession {
-+        val jar = MemoryJar()
-+        // Host and path only: query strings carry secrets.
-+        val trail = mutableListOf<String>()
-+        val client = OkHttpClient.Builder()
-+            .cookieJar(jar)
-+            .addNetworkInterceptor { chain ->
-+                chain.proceed(chain.request()).also {
-+                    trail += "${it.code} ${it.request.url.host}${it.request.url.encodedPath}"
-+                }
-+            }
-+            .build()
-+        fun get(url: HttpUrl): Pair<HttpUrl, String> {
-+            val request = Request.Builder().url(url).header("User-Agent", UA).build()
-+            return client.newCall(request).execute().use { it.request.url to it.body.string() }
-+        }
-+        var page = get(loginUrl.toHttpUrl())
-+        repeat(5) {
-+            if (page.first.host == "music.youtube.com") return@repeat
-+            val next = PAGE_REDIRECT.find(page.second)?.groupValues?.get(1)
-+                ?.replace("&amp;", "&")?.replace("\\x3d", "=")?.replace("\\x26", "&")
-+                ?.replace("\\/", "/")
-+                ?.let { page.first.resolve(it) }
-+                ?.takeIf { it.isHttps }
-+                ?: return@repeat
-+            page = get(next)
-+        }
-+        val html = get(MUSIC.toHttpUrl()).second
-+
-+        val cookie = jar.loadForRequest(MUSIC.toHttpUrl())
-+            .joinToString("; ") { "${it.name}=${it.value}" }
-+        fun value(key: String): String? =
-+            Regex("\"$key\"\\s*:\\s*\"?([^\",}]+)").find(html)?.groupValues?.get(1)
-+                ?.replace("\\u003d", "=")?.takeIf { it != "null" }
-+
-+        check(AuthStore.hasApiSid(cookie) && value("LOGGED_IN") == "true") {
-+            "Google did not create a signed-in session\n" +
-+                "Cookies: " + jar.loadForRequest(MUSIC.toHttpUrl()).joinToString { it.name } +
-+                "\nLOGGED_IN: " + value("LOGGED_IN") +
-+                "\nSteps:\n" + trail.joinToString("\n")
-+        }
-+        val pageId = value("DELEGATED_SESSION_ID")
-+        return CapturedSession(
-+            cookie = cookie,
-+            pageId = pageId,
-+            dataSyncId = pageId ?: value("DATASYNC_ID")?.let(::normalizeDataSyncId),
-+            authUser = value("SESSION_INDEX"),
-+            visitorData = value("VISITOR_DATA"),
-+            clientVersion = value("INNERTUBE_CLIENT_VERSION"),
-+            loggedIn = true,
-+        )
-+    }
-+
-+    private class MemoryJar : CookieJar {
-+        private val cookies = mutableListOf<Cookie>()
-+
-+        @Synchronized
-+        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-+            cookies.forEach { new ->
-+                this.cookies.removeAll {
-+                    it.name == new.name && it.domain == new.domain && it.path == new.path
-+                }
-+                this.cookies.add(new)
-+            }
-+        }
-+
-+        @Synchronized
-+        override fun loadForRequest(url: HttpUrl): List<Cookie> =
-+            cookies.filter { it.matches(url) && it.expiresAt > System.currentTimeMillis() }
-+    }
++/** Gecko allows one runtime per process. */
++private object Gecko {
++    private var runtime: GeckoRuntime? = null
++    fun get(context: Context): GeckoRuntime =
++        runtime ?: GeckoRuntime.create(context.applicationContext).also { runtime = it }
 +}
-diff --git a/app/src/main/java/com/music/bitchord/ui/app/AppOverlaysHost.kt b/app/src/main/java/com/music/bitchord/ui/app/AppOverlaysHost.kt
-index 26fd8bb..fff6604 100644
---- a/app/src/main/java/com/music/bitchord/ui/app/AppOverlaysHost.kt
-+++ b/app/src/main/java/com/music/bitchord/ui/app/AppOverlaysHost.kt
-@@ -2,6 +2,7 @@ package com.music.bitchord.ui.app
- 
- import android.content.Intent
- import android.net.Uri
-+import com.music.bitchord.auth.MicroGButton
- import androidx.activity.compose.BackHandler
- import androidx.compose.animation.AnimatedVisibility
- import androidx.compose.animation.EnterTransition
-@@ -259,6 +260,19 @@ private fun YtMusicWebSessionOverlay(
-                     }
-                 }
-             }
-+            if (mode == WebSessionMode.SIGN_IN) {
-+                MicroGButton { session ->
-+                    viewModel.onWebSession(session, mode) { accepted ->
-+                        if (accepted) {
-+                            shell.webSession = null
-+                            shell.selectedTab =
-+                                viewModel.navigator.switchTab(shell.selectedTab, TAB_LIBRARY, fresh = true)
-+                        } else {
-+                            captureFailed = true
++
++/** Google sign-in in a bundled Firefox engine, independent of the system WebView. */
++@Composable
++fun GeckoSignIn(
++    onClose: () -> Unit,
++    onSession: (CapturedSession, (Boolean) -> Unit) -> Unit,
++) {
++    val context = LocalContext.current
++    val scope = rememberCoroutineScope()
++    var status by remember { mutableStateOf<String?>(null) }
++    val runtime = remember { Gecko.get(context) }
++    val session = remember { GeckoSession() }
++
++    DisposableEffect(session) {
++        var extension: WebExtension? = null
++        var closed = false
++        var busy = false
++        val delegate = object : WebExtension.MessageDelegate {
++            override fun onMessage(
++                nativeApp: String,
++                message: Any,
++                sender: WebExtension.MessageSender,
++            ): GeckoResult<Any>? {
++                val cookie = (message as? JSONObject)?.optString("cookie").orEmpty()
++                if (!busy && AuthStore.hasApiSid(cookie)) {
++                    busy = true
++                    scope.launch {
++                        try {
++                            val captured = withContext(Dispatchers.IO) { verify(cookie) }
++                            if (captured == null) {
++                                status = "Waiting for YouTube Music to confirm the sign-in"
++                                busy = false
++                            } else {
++                                onSession(captured) { accepted ->
++                                    if (!accepted) status = "The account was not accepted. Close and retry."
++                                }
++                            }
++                        } catch (e: CancellationException) {
++                            throw e
++                        } catch (e: Exception) {
++                            status = "Could not check the sign-in: ${e.javaClass.simpleName}"
++                            busy = false
 +                        }
 +                    }
 +                }
++                return GeckoResult.fromValue<Any>("ok")
 +            }
-             YtMusicLoginScreen(
-                 mode = mode,
-                 initialCookie = if (mode == WebSessionMode.SWITCH_CHANNEL) {
++        }
++        session.open(runtime)
++        runtime.webExtensionController
++            .ensureBuiltIn("resource://android/assets/gecko-login/", "login@rerechord")
++            .accept({ installed ->
++                if (!closed && installed != null) {
++                    extension = installed
++                    installed.setMessageDelegate(delegate, "browser")
++                    // Start clean, so a second account can be added.
++                    runtime.storageController.clearData(StorageController.ClearFlags.ALL)
++                        .accept({ if (!closed) session.loadUri(LOGIN) })
++                }
++            }, { error -> status = "Sign-in engine failed: ${error?.message}" })
++        onDispose {
++            closed = true
++            extension?.setMessageDelegate(null, "browser")
++            session.close()
++            // The app keeps its own copy of the session.
++            runtime.storageController.clearData(StorageController.ClearFlags.ALL)
++        }
++    }
++
++    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
++        Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
++            Row(verticalAlignment = Alignment.CenterVertically) {
++                IconButton(onClick = onClose) {
++                    Icon(Icons.Rounded.Close, contentDescription = "Close")
++                }
++                Text("Sign in to YouTube Music", style = MaterialTheme.typography.titleMedium)
++            }
++            status?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
++            AndroidView(
++                modifier = Modifier.weight(1f).fillMaxWidth(),
++                factory = {
++                    GeckoView(it).apply {
++                        setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW)
++                        setSession(session)
++                    }
++                },
++                onRelease = { it.releaseSession() },
++            )
++        }
++    }
++}
++
++private fun verify(cookie: String): CapturedSession? {
++    val request = Request.Builder()
++        .url(MUSIC)
++        .header("Cookie", cookie)
++        .header(
++            "User-Agent",
++            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
++                "(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
++        )
++        .build()
++    val html = OkHttpClient().newCall(request).execute().use { it.body.string() }
++    fun value(key: String): String? =
++        Regex("\"$key\"\\s*:\\s*\"?([^\",}]+)").find(html)?.groupValues?.get(1)
++            ?.replace("\\u003d", "=")?.takeIf { it != "null" }
++
++    if (value("LOGGED_IN") != "true") return null
++    val pageId = value("DELEGATED_SESSION_ID")
++    return CapturedSession(
++        cookie = cookie,
++        pageId = pageId,
++        dataSyncId = pageId ?: value("DATASYNC_ID")?.let(::normalizeDataSyncId),
++        authUser = value("SESSION_INDEX"),
++        visitorData = value("VISITOR_DATA"),
++        clientVersion = value("INNERTUBE_CLIENT_VERSION"),
++        loggedIn = true,
++    )
++}
+diff --git a/app/src/main/java/com/music/bitchord/ui/app/AppOverlaysHost.kt b/app/src/main/java/com/music/bitchord/ui/app/AppOverlaysHost.kt
+index 26fd8bb9..c9c56c4f 100644
+--- a/app/src/main/java/com/music/bitchord/ui/app/AppOverlaysHost.kt
++++ b/app/src/main/java/com/music/bitchord/ui/app/AppOverlaysHost.kt
+@@ -1,5 +1,6 @@
+ package com.music.bitchord.ui.app
+ 
++import com.music.bitchord.auth.GeckoSignIn
+ import android.content.Intent
+ import android.net.Uri
+ import androidx.activity.compose.BackHandler
+@@ -205,6 +206,19 @@ private fun YtMusicWebSessionOverlay(
+     var captureFailed by remember(mode) { mutableStateOf(false) }
+     var pageReady by remember(mode) { mutableStateOf(false) }
+     var confirmingProfile by remember(mode) { mutableStateOf(false) }
++    if (mode == WebSessionMode.SIGN_IN) {
++        GeckoSignIn(onClose = { shell.webSession = null }) { session, done ->
++            viewModel.onWebSession(session, mode) { accepted ->
++                done(accepted)
++                if (accepted) {
++                    shell.webSession = null
++                    shell.selectedTab =
++                        viewModel.navigator.switchTab(shell.selectedTab, TAB_LIBRARY, fresh = true)
++                }
++            }
++        }
++        return
++    }
+     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+         Column(Modifier.fillMaxSize()) {
+             Row(
+diff --git a/settings.gradle.kts b/settings.gradle.kts
+index 1c556e10..aed09c4c 100644
+--- a/settings.gradle.kts
++++ b/settings.gradle.kts
+@@ -12,6 +12,9 @@ dependencyResolutionManagement {
+         mavenCentral()
+         // NewPipeExtractor is published via JitPack.
+         maven("https://jitpack.io")
++        maven("https://maven.mozilla.org/maven2") {
++            content { includeGroup("org.mozilla.geckoview") }
++        }
+     }
+ }
+ 
